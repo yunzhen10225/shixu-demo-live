@@ -56,10 +56,10 @@ async function uploadDataUrlToSandbase(apiKey, dataUrl) {
 
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  const apiKey = process.env.SANDBASE_API_KEY;
+  const apiKey = String(req.headers['x-byok-sandbase-key'] || '').trim() || process.env.SANDBASE_API_KEY;
   if (!apiKey) {
     return res.status(503).json({
-      error: '云端图生视频需要配置 SANDBASE_API_KEY。请在 Vercel 项目 Settings → Environment Variables 中添加你的 SandBase API Key 并重新部署即可直接调用 Seedance 2.0 Mini 生视频。'
+      error: '云端图生视频需要 SandBase API Key。请在左侧「API 网关配置」页面填入你的 SandBase Key（或在 Vercel 环境变量配置 SANDBASE_API_KEY）即可调用 Seedance 2.0 Mini 生视频。'
     });
   }
 

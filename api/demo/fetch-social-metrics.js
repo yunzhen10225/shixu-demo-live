@@ -132,7 +132,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: '目前仅支持 TikTok（tiktok.com）与 Instagram（instagram.com）公开视频链接。' });
   }
 
-  const sandbaseKey = process.env.SANDBASE_API_KEY;
+  const sandbaseKey = String(req.headers['x-byok-sandbase-key'] || '').trim() || process.env.SANDBASE_API_KEY;
   try {
     let info = null;
     if (sandbaseKey) {

@@ -1,6 +1,27 @@
 (() => {
   const STORAGE_KEY = 'shixu_demo_state_v1';
+  const BYOK_KEY = 'shixu_byok_keys_v1';
   const origFetch = window.fetch.bind(window);
+  function getByokKeys() {
+    try { return JSON.parse(localStorage.getItem(BYOK_KEY) || '{}') || {}; } catch { return {}; }
+  }
+  function setByokKeys(next) {
+    try { localStorage.setItem(BYOK_KEY, JSON.stringify(next || {})); } catch {}
+  }
+  function clearByokKeys() {
+    try { localStorage.removeItem(BYOK_KEY); } catch {}
+  }
+  function withByokHeaders(init = {}) {
+    const k = getByokKeys();
+    const headers = new Headers(init.headers || {});
+    if (k.gemini_key) headers.set('x-byok-gemini-key', k.gemini_key);
+    if (k.sandbase_key) headers.set('x-byok-sandbase-key', k.sandbase_key);
+    if (k.llm_key) headers.set('x-byok-llm-key', k.llm_key);
+    if (k.llm_base_url) headers.set('x-byok-llm-base-url', k.llm_base_url);
+    if (k.llm_model) headers.set('x-byok-llm-model', k.llm_model);
+    return { ...init, headers };
+  }
+  window.__shixuByok = { get: getByokKeys, set: setByokKeys, clear: clearByokKeys };
   let seedPromise = null;
   let stateCache = null;
   const inFlightWorks = new Set();
@@ -124,9 +145,9 @@
     const url = new URL(rawUrl, location.origin);
     const path = url.pathname;
 
-    // Allow real serverless /api/demo/* routes to hit backend
+    // Allow real serverless /api/demo/* routes to hit backend (auto-attaching BYOK headers if configured)
     if (path.startsWith('/api/demo/')) {
-      return origFetch(input, init);
+      return origFetch(input, withByokHeaders(init));
     }
 
     if (!path.startsWith('/api/')) {
@@ -263,11 +284,11 @@
       try {
         const previous_results = (state.results || []).filter(r => r.workId === work.id && !r.stale);
         const team_rules = (state.team_rules || []).slice(0, 8);
-        const resp = await origFetch('/api/demo/run-stage', {
+        const resp = await origFetch('/api/demo/run-stage', withByokHeaders({
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ work, previous_results, team_rules })
-        });
+        }));
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || '云端执行失败');
         if (work.status === 'cancelled') return;
@@ -837,11 +858,11 @@ VO: Built with aviation aluminum so it won't bend when you need support most. Ta
       out.innerHTML = '<div class="note">正在启动干净上下文（tools_disabled=true, tool_events=0）…</div>';
       try {
         const st = await loadState();
-        const res = await origFetch('/api/demo/score', {
+        const res = await origFetch('/api/demo/score', withByokHeaders({
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ title: workTitle || 'TWSITTE 登山杖脚本', script, team_rules: (st.team_rules || []).slice(0, 8) })
-        });
+        }));
         const data = await res.json();
         if (!res.ok) {
           out.innerHTML = `<div class="attention-card" style="border-color:#d56e3e;background:#fff5f2"><h3>🛡️ 隔离协议已阻断评分</h3><p>${escHtml(data.error)}</p></div>`;
