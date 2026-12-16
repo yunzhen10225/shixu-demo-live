@@ -826,6 +826,33 @@
   color: #1c4730;
 }
 
+.sx-api-card {
+  padding: 18px;
+}
+.sx-api-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #edf0e8;
+}
+.sx-api-kv label {
+  display: block;
+  font-size: 10px;
+  color: #7d8978;
+  margin-bottom: 3px;
+}
+.sx-api-kv code {
+  display: block;
+  font-size: 11px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #f4f7f0;
+  color: #203c2d;
+  overflow-wrap: anywhere;
+}
+
 .sx-social-sync-bar {
   margin-bottom: 16px;
   padding: 16px 18px;

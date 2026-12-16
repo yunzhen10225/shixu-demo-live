@@ -473,6 +473,19 @@
       return jsonResp({ ok: true });
     }
 
+    if (path === '/api/gateway-config' && method === 'POST') {
+      state.api_gateway_config = {
+        text_daily_cap: Math.max(1, Number(body.text_daily_cap || 60)),
+        image_daily_cap: Math.max(0, Number(body.image_daily_cap || 20)),
+        video_daily_cap: Math.max(0, Number(body.video_daily_cap || 4)),
+        over_quota_action: String(body.over_quota_action || 'feishu_approval'),
+        failover_mode: String(body.failover_mode || 'auto_fallback'),
+        updated_at: new Date().toISOString()
+      };
+      saveState(true);
+      return jsonResp({ ok: true, api_gateway_config: state.api_gateway_config });
+    }
+
     if (path === '/api/team-rules' && method === 'POST') {
       const text = String(body.text || '').trim();
       if (!text) return jsonResp({ error: '规则内容不能为空' }, 400);
