@@ -9,6 +9,21 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
   let stateCache = null;
   const inFlightWorks = new Set();
 
+  const DEFAULT_TEAM_RULES = [
+    {
+      id: 'rule-seed-1',
+      text: '前 2 秒必须出现手持实物特写或物理冲突动作，禁止纯口播开场',
+      source_title: 'HookC 3s留存 19.2% Bad Case 校准',
+      created_at: '2026-11-12T10:00:00Z'
+    },
+    {
+      id: 'rule-seed-2',
+      text: '快剪节奏每 1.5–2 秒需有动作或景别变化，避免单镜头超过 3 秒导致中期跳出',
+      source_title: 'Pacing1 完播率 29.8% 标杆校准',
+      created_at: '2026-11-12T11:30:00Z'
+    }
+  ];
+
   async function loadState() {
     if (stateCache) return stateCache;
     try {
@@ -17,6 +32,10 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
         stateCache = JSON.parse(saved);
         // Heal any stale _inFlight or stuck running status left over from a mid-run refresh
         let healed = false;
+        if (!Array.isArray(stateCache.team_rules)) {
+          stateCache.team_rules = structuredClone(DEFAULT_TEAM_RULES);
+          healed = true;
+        }
         for (const w of (stateCache.works || [])) {
           if (w._inFlight) { delete w._inFlight; healed = true; }
           if (w.status === 'running' && !inFlightWorks.has(w.id)) {
@@ -36,6 +55,9 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       });
     }
     stateCache = structuredClone(await seedPromise);
+    if (!Array.isArray(stateCache.team_rules)) {
+      stateCache.team_rules = structuredClone(DEFAULT_TEAM_RULES);
+    }
     saveState();
     return stateCache;
   }
@@ -297,11 +319,20 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       work.updated_at = new Date().toISOString();
       saveState(true);
       try {
+<<<<<<< HEAD
         const payload=prepare(state,work);
         const resp = await modelRequest('/api/demo/run-stage', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload)
+=======
+        const previous_results = (state.results || []).filter(r => r.workId === work.id && !r.stale);
+        const team_rules = (state.team_rules || []).slice(0, 8);
+        const resp = await origFetch('/api/demo/run-stage', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ work, previous_results, team_rules })
+>>>>>>> 0ad8bc6 (feat: add multi-model 429 fallback and closed-loop team rules feedback into script gen & 7D eval)
         });
         const data = await resp.json();
         receipt=data.usageReceipt;
@@ -522,12 +553,38 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       }catch(e){return jsonResp({error:e.message},400);}
     }
 
+<<<<<<< HEAD
     if(path==='/api/remake-record'&&method==='POST'){
       const w=state.works.find(x=>x.id===body.work_id);
       if(!w)return jsonResp({error:'请先打开对应作品。'},404);
       record(state,w,'本机',body.title,[body.detail,body.note,'此步骤没有提交付费视频生成。']);
       saveState(true);return jsonResp({ok:true});
     }
+=======
+    if (path === '/api/team-rules' && method === 'POST') {
+      const text = String(body.text || '').trim();
+      if (!text) return jsonResp({ error: '规则内容不能为空' }, 400);
+      state.team_rules = Array.isArray(state.team_rules) ? state.team_rules : [];
+      if (!state.team_rules.some(r => r.text === text)) {
+        state.team_rules.unshift({
+          id: 'rule-' + Date.now(),
+          text,
+          source_title: String(body.source_title || '复盘沉淀').trim(),
+          created_at: new Date().toISOString()
+        });
+      }
+      saveState(true);
+      return jsonResp({ ok: true, team_rules: state.team_rules });
+    }
+    const delRuleMatch = path.match(/^\/api\/team-rules\/([^/]+)$/);
+    if (delRuleMatch && method === 'DELETE') {
+      const rid = decodeURIComponent(delRuleMatch[1]);
+      state.team_rules = (state.team_rules || []).filter(r => r.id !== rid);
+      saveState(true);
+      return jsonResp({ ok: true });
+    }
+
+>>>>>>> 0ad8bc6 (feat: add multi-model 429 fallback and closed-loop team rules feedback into script gen & 7D eval)
     const frameSaveMatch = path.match(/^\/api\/works\/([^/]+)\/frames$/);
     if (frameSaveMatch && method === 'POST') {
       const w = state.works.find(x => x.id === decodeURIComponent(frameSaveMatch[1]));
@@ -727,10 +784,15 @@ VO: Built with aviation aluminum so it won't bend when you need support most. Ta
       btn.textContent = '盲评计算中…';
       out.innerHTML = '<div class="note">正在检查脚本并按七个维度评分…</div>';
       try {
+<<<<<<< HEAD
         const res = await modelRequest('/api/demo/score', {
+=======
+        const st = await loadState();
+        const res = await origFetch('/api/demo/score', {
+>>>>>>> 0ad8bc6 (feat: add multi-model 429 fallback and closed-loop team rules feedback into script gen & 7D eval)
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ title: workTitle || 'TWSITTE 登山杖脚本', script })
+          body: JSON.stringify({ title: workTitle || 'TWSITTE 登山杖脚本', script, team_rules: (st.team_rules || []).slice(0, 8) })
         });
         const data = await res.json();
         if(origin?.workId){

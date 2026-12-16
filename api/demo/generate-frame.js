@@ -5,7 +5,7 @@ function allowFrameIp(ip) {
   const day = new Date().toISOString().slice(0, 10);
   const key = `${ip}:${day}`;
   const count = frameBucket.get(key) || 0;
-  if (count >= 8) return false;
+  if (count >= 20) return false;
   frameBucket.set(key, count + 1);
   return true;
 }
