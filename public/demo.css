@@ -826,6 +826,42 @@
   color: #1c4730;
 }
 
+.sx-social-sync-bar {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+}
+.sx-social-sync-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.sx-social-sync-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #d5ded0;
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 13px;
+  background: #fbfcf9;
+}
+.sx-gen-videos {
+  margin-top: 8px;
+}
+.sx-gen-video-item {
+  border: 1px solid #cfe0d3;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 6px;
+  margin-bottom: 8px;
+}
+.sx-gen-video-item video {
+  width: 100%;
+  max-height: 280px;
+  border-radius: 6px;
+  background: #101914;
+  display: block;
+}
+
 .sx-frame-gen-box {
   padding: 13px 14px;
   border-radius: 10px;
