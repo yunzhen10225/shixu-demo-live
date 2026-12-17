@@ -144,17 +144,34 @@ function renderLoadingSkeleton(w){
  return `<section class="panel sx-skeleton-card"><div class="sx-skel-head"><div class="sx-skel-title"><span class="loading-dot"></span><strong>${modMeta.title}</strong></div><button type="button" class="btn small danger" data-cancel="${esc(w.id)}">暂停任务</button></div><p class="sx-skel-desc">${modMeta.desc}</p><div class="sx-skel-grid"><div class="sx-skel-box"><div class="sx-shimmer w40"></div><div class="sx-shimmer w90"></div><div class="sx-shimmer w70"></div></div><div class="sx-skel-box"><div class="sx-shimmer w50"></div><div class="sx-shimmer w85"></div><div class="sx-shimmer w60"></div></div></div><div class="sx-skel-bar"><div class="sx-shimmer w100"></div></div></section>`;
 }
 const TIER_LABELS={high_intent:'主动找品',hesitant:'有购买顾虑',latent:'潜在人群'};
-function recommendTierForNeeds(s){
+function rankTiersForNeeds(s){
  const text=[s?.audience?.core_persona,s?.stage0_verdict?.rationale,...(s?.pains||[]).map(p=>`${p.tag||''} ${p.summary_zh||''}`)].join(' ');
- if(/顾虑|担心|折歪|不放心|好用吗|耐用|怀疑|疑虑|怕/.test(text))return 'hesitant';
- if(/比较|对比|普通碗|替代|怎么选|选购|比价|空间/.test(text))return 'high_intent';
- return 'high_intent';
+ const hesitantHit=/顾虑|担心|折歪|不放心|好用吗|耐用|怀疑|疑虑|怕/.test(text);
+ const highHit=/比较|对比|普通碗|替代|怎么选|选购|比价|空间/.test(text);
+ const order=hesitantHit&&!highHit?['hesitant','high_intent','latent']:['high_intent','hesitant','latent'];
+ const map={high_intent:'主动找品',hesitant:'有购买顾虑',latent:'潜在人群'};
+ return order.map((key,idx)=>({
+  key,label:map[key],rank:idx+1,
+  tier:idx===0?'top':idx===2?'avoid':'neutral',
+  badge:idx===0?'🔥 优先推荐':idx===2?'⚠️ 暂不推荐 · 转化周期较长':'备选人群'
+ }));
 }
-function recommendPainIndex(pains){
- if(!pains.length)return 0;
- const idx=pains.findIndex(p=>p.quote_original&&p.source_url&&!p.source_is_search);
- return idx>=0?idx:0;
+function rankPainsForNeeds(pains){
+ return pains.map((p,idx)=>{
+  let score=0;
+  if(p.quote_original)score+=4;
+  if(p.source_url&&!p.source_is_search)score+=3;
+  if(/随附原文|强证据|一级/.test(String(p.evidence_level||'')))score+=3;
+  else if(/待核实|线索/.test(String(p.evidence_level||'')))score+=1;
+  return {p,idx,score};
+ }).sort((a,b)=>b.score-a.score||a.idx-b.idx).map((item,rankIdx,arr)=>{
+  const isTop=rankIdx===0&&item.score>=3;
+  const isAvoid=arr.length>=3&&rankIdx===arr.length-1&&item.score<4;
+  return {...item,rank:rankIdx+1,tier:isTop?'top':isAvoid?'avoid':'neutral',badge:isTop?'🔥 优先推荐':isAvoid?'⚠️ 证据偏弱 · 暂不推荐':''};
+ });
 }
+function recommendTierForNeeds(s){ return rankTiersForNeeds(s)[0]?.key||'high_intent'; }
+function recommendPainIndex(pains){ return rankPainsForNeeds(pains)[0]?.idx||0; }
 function buildNeedsAngles(s,pain,scene){
  const sab=s?.sab||{};
  const sit=sab.situation||scene?.scene_name||'真实使用场景';
@@ -162,9 +179,11 @@ function buildNeedsAngles(s,pain,scene){
  const ben=sab.user_benefit||pain?.tag||'直观看到省事/省空间效果';
  const painLabel=pain?.tag||'核心购买疑问';
  return [
-  {key:'compare',label:'痛点对比切入',recommended:true,desc:`先抛出「${painLabel}」→ 拿常见替代品同框对照 → 展示${act}`,priority:`先拍「${painLabel}」痛点对照，再亮${act}，最后给${ben}`},
-  {key:'scene_demo',label:'真实场景实测切入',recommended:false,desc:`直接从「${sit}」开场 → 全程实拍操作细节 → 带出${ben}`,priority:`先拍${sit}真实过程，再亮${act}，最后呈现${ben}`},
-  {key:'proof_first',label:'打消顾虑证明切入',recommended:false,desc:`前 3 秒直接回应买家最怕踩坑的点 → 近景动作核实 → 再给结论`,priority:`先回应「${painLabel}」顾虑，再近景实拍${act}，最后给${ben}`}
+  {key:'compare',rank:1,tier:'top',badge:'🔥 优先推荐',label:'痛点对比切入',desc:`先抛出「${painLabel}」→ 拿常见替代品同框对照 → 展示${act}`,priority:`先拍「${painLabel}」痛点对照，再亮${act}，最后给${ben}`},
+  {key:'scene_demo',rank:2,tier:'rec',badge:'✨ 推荐备选',label:'真实场景实测切入',desc:`直接从「${sit}」开场 → 全程实拍操作细节 → 带出${ben}`,priority:`先拍${sit}真实过程，再亮${act}，最后呈现${ben}`},
+  {key:'proof_first',rank:3,tier:'neutral',badge:'普通备选',label:'打消顾虑证明切入',desc:`前 3 秒直接回应买家最怕踩坑的点 → 近景动作核实 → 再给结论`,priority:`先回应「${painLabel}」顾虑，再近景实拍${act}，最后给${ben}`},
+  {key:'contrarian_q',rank:4,tier:'neutral',badge:'适合测 3s 留存',label:'反常识提问切入',desc:`先用买家常问的质疑开场（「已有替代品为什么还买它？」）→ 再用实拍翻盘`,priority:`先抛出反常识疑问，再用${act}给出实测对照，最后给${ben}`},
+  {key:'feature_list',rank:5,tier:'avoid',badge:'⚠️ 暂不推荐 · 易滑走',label:'纯参数/功能罗列',desc:`按材质、尺寸、规格顺序逐条介绍产品卖点（广告感较重，冷启动完播通常偏低）`,priority:`先展示外观材质参数，再演示${act}，最后补充${ben}`}
  ];
 }
 function getNeedsChoices(w,s){
@@ -226,15 +245,15 @@ function renderNeedsStructured(s,r,w,isLatest){
   hesitant:'对耐用度、收纳操作或是否比现有替代品更好用存疑，需要实拍证据打消顾虑。',
   latent:'尚未主动搜索该品类，但在特定高频使用场景下会被痛点画面瞬间触发购买欲。'
  };
- const recTier=recommendTierForNeeds(s);
- const recPainIdx=recommendPainIndex(pains);
+ const rankedTiers=rankTiersForNeeds(s);
+ const rankedPains=rankPainsForNeeds(pains);
  const r3=aud?.readiness_3q||null;
- const tierHtml=`<div class="sx-section"><div class="sx-sec-title"><span>① 选定目标人群（3 选 1）</span><small>AI 已标出优先推荐层级，点击切换</small></div><div class="sx-sab-grid">${[['high_intent','主动找品',l2.high_intent],['hesitant','有购买顾虑',l2.hesitant],['latent','潜在人群',l2.latent]].map(([k,label,desc])=>{const on=ch.tier===k;const isRec=recTier===k;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-tier="${k}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">${label}${isRec?' <span class="badge ready" style="font-size:11px;margin-left:4px">✨ AI 推荐</span>':''}</span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(desc||'—')}</p></button>`;}).join('')}</div></div>`;
- const painsHtml=pains.length?`<div class="sx-section"><div class="sx-sec-title"><span>② 选择核心购买动机（${pains.length} 选 1）</span><small>AI 已按证据强度标出优先推荐，其他动机可另开起稿</small></div><div class="sx-pain-grid">${pains.map((p,idx)=>{const url=safeUrl(p.source_url);const isSearch=Boolean(p.source_is_search);const on=ch.painIndices.includes(idx);const isRec=idx===recPainIdx;return `<article class="sx-pain-card sx-pickable-card ${on?'selected':'unselected'}" aria-pressed="${on}" data-toggle-pain="${idx}" data-work-id="${esc(w.id)}" role="button" tabindex="0"><div class="sx-pain-top"><span class="sx-pain-tag">${esc(p.tag||'买家痛点')}</span><div class="sx-pain-badges">${isRec?'<span class="badge ready" style="font-size:11px">✨ AI 推荐</span>':''}${p.evidence_level?`<span class="sx-ev-badge ${evBadgeClass(p.evidence_level)}">${esc(p.evidence_level)}</span>`:''}${p.source_platform?`<span class="sx-platform-pill">${esc(p.source_platform)}</span>`:''}</div></div>${p.quote_original?`<blockquote class="sx-quote">${esc(p.quote_original)}</blockquote>`:''}<p class="sx-pain-summary">${esc(p.summary_zh||'')}</p><div class="sx-pain-foot sx-pain-foot-between"><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选入脚本':'☐ 点击选用'}</span>${url?`<a class="sx-source-btn ${isSearch?'is-search':''}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${isSearch?'搜原帖 ↗':'来源 ↗'}</a>`:''}</div></article>`;}).join('')}</div></div>`:'';
- const scenesChoiceHtml=scenes.length?`<div class="sx-section"><div class="sx-sec-title"><span>③ 选择拍摄主场景（${scenes.length} 选 1）</span><small>与右侧实景底图同步，点击切换主拍摄场景</small></div><div class="sx-sab-grid">${scenes.map((sc,idx)=>{const on=ch.sceneIndex===idx;const isRec=idx===0;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-scene="${idx}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">${esc(sc.scene_name||`场景 ${idx+1}`)}${isRec?' <span class="badge ready" style="font-size:11px;margin-left:4px">✨ AI 推荐</span>':''}</span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(sc.usage_context||sc.visual_details||'—')}</p></button>`;}).join('')}</div></div>`:'';
+ const tierHtml=`<div class="sx-section"><div class="sx-sec-title"><span>① 目标人群排行榜（3 选 1）</span><small>按本品转化路径排序：有优先推荐、备选与暂不推荐，均可按需自选</small></div><div class="sx-sab-grid">${rankedTiers.map(t=>{const on=ch.tier===t.key;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-tier="${t.key}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">#${t.rank} ${t.label} <span class="rank-badge ${t.tier}">${t.badge}</span></span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(l2[t.key]||'—')}</p></button>`;}).join('')}</div></div>`;
+ const painsHtml=rankedPains.length?`<div class="sx-section"><div class="sx-sec-title"><span>② 购买动机排行榜（${rankedPains.length} 选 1）</span><small>按买家原文与证据硬度排序：硬证据排前，弱线索标警但仍可选</small></div><div class="sx-pain-grid">${rankedPains.map(({p,idx,rank,tier,badge})=>{const url=safeUrl(p.source_url);const isSearch=Boolean(p.source_is_search);const on=ch.painIndices.includes(idx);return `<article class="sx-pain-card sx-pickable-card ${on?'selected':'unselected'}" aria-pressed="${on}" data-toggle-pain="${idx}" data-work-id="${esc(w.id)}" role="button" tabindex="0"><div class="sx-pain-top"><span class="sx-pain-tag">#${rank} ${esc(p.tag||'买家痛点')}</span><div class="sx-pain-badges">${badge?`<span class="rank-badge ${tier}">${esc(badge)}</span>`:''}${p.evidence_level?`<span class="sx-ev-badge ${evBadgeClass(p.evidence_level)}">${esc(p.evidence_level)}</span>`:''}${p.source_platform?`<span class="sx-platform-pill">${esc(p.source_platform)}</span>`:''}</div></div>${p.quote_original?`<blockquote class="sx-quote">${esc(p.quote_original)}</blockquote>`:''}<p class="sx-pain-summary">${esc(p.summary_zh||'')}</p><div class="sx-pain-foot sx-pain-foot-between"><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选入脚本':'☐ 点击选用'}</span>${url?`<a class="sx-source-btn ${isSearch?'is-search':''}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${isSearch?'搜原帖 ↗':'来源 ↗'}</a>`:''}</div></article>`;}).join('')}</div></div>`:'';
+ const scenesChoiceHtml=scenes.length?`<div class="sx-section"><div class="sx-sec-title"><span>③ 拍摄主场景排行榜（${scenes.length} 选 1）</span><small>与右侧实景底图同步；按实拍表现力排序，可按手头场地自选</small></div><div class="sx-sab-grid">${scenes.map((sc,idx)=>{const on=ch.sceneIndex===idx;const badge=idx===0?'✨ AI 推荐':'备选场景';const tier=idx===0?'rec':'neutral';return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-scene="${idx}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">#${idx+1} ${esc(sc.scene_name||`场景 ${idx+1}`)} <span class="rank-badge ${tier}">${badge}</span></span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(sc.usage_context||sc.visual_details||'—')}</p></button>`;}).join('')}</div></div>`:'';
  const angles=buildNeedsAngles(s,pains[ch.painIndices[0]],scenes[ch.sceneIndex]);
  const pickedAngle=angles.find(a=>a.key===ch.angleKey)||angles[0];
- const angleHtml=`<div class="sx-section"><div class="sx-sec-title"><span>④ 选择切入角度与表达结构（3 选 1）</span><small>选定后自动带入脚本卖点顺序与分镜框架</small></div><div class="sx-sab-grid">${angles.map(a=>{const on=pickedAngle.key===a.key;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-angle="${esc(a.key)}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">${esc(a.label)}${a.recommended?' <span class="badge ready" style="font-size:11px;margin-left:4px">✨ AI 推荐</span>':''}</span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(a.desc)}</p></button>`;}).join('')}</div>${sab.boundary?`<div class="sx-boundary-alert" style="margin-top:10px"><strong>🚫 红线：</strong><span>${esc(sab.boundary)}</span></div>`:''}</div>`;
+ const angleHtml=`<div class="sx-section"><div class="sx-sec-title"><span>④ 切入角度排行榜（${angles.length} 选 1）</span><small>含强烈推荐、多种备选及暂不推荐项，选定后带入脚本框架</small></div><div class="sx-sab-grid">${angles.map(a=>{const on=pickedAngle.key===a.key;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-angle="${esc(a.key)}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">#${a.rank} ${esc(a.label)} <span class="rank-badge ${a.tier}">${esc(a.badge)}</span></span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(a.desc)}</p></button>`;}).join('')}</div>${sab.boundary?`<div class="sx-boundary-alert" style="margin-top:10px"><strong>🚫 红线：</strong><span>${esc(sab.boundary)}</span></div>`:''}</div>`;
  const deepBlocks=[
   aud?.l1_trigger?`<div class="sx-subcard info"><h4>触发瞬间</h4><p>${esc(aud.l1_trigger)}</p></div>`:'',
   aud?.l3_objections?.length?`<div class="sx-subcard warn"><h4>买前顾虑（实拍证据）</h4><ul>${aud.l3_objections.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'',

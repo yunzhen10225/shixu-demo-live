@@ -483,20 +483,14 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
   const limit = Number.isFinite(perSlot) ? Math.max(1, Math.min(8, Math.floor(perSlot))) : 3;
 
   return slotDefs.map(slot => {
-    // Layer 1: 硬条件过滤
-    let candidates = methods.filter(m =>
+    // Layer 1: 槽位硬边界（严格按本槽位分组与角色）
+    const slotAll = methods.filter(m =>
       slot.groups.includes(m.group) &&
       !(slot.excludeRoles && slot.excludeRoles.includes(m.role))
     );
-    if (noSample) {
-      const safeOnly = candidates.filter(m =>
-        ['M066', 'M003', 'M013', 'M005', 'M020'].includes(m.id) || !['proof', 'staging'].includes(m.role)
-      );
-      if (safeOnly.length >= limit) candidates = safeOnly;
-    }
 
-    // Layer 2 & 3: 场景匹配 + 实测反馈加权 + 理由生成
-    const scored = candidates.map(m => {
+    // Layer 2 & 3: 全量打分、硬条件标警、实测反馈加权 + 理由生成
+    const scored = slotAll.map(m => {
       let score = Number(has(roles, m.role)) * 4 + rank(defaults, m.id) * 1.2;
       const tierBoost = rank(stageIds, m.id) * (stageKey === 'script' ? 1.8 : 0.8);
       score += tierBoost;
@@ -519,17 +513,23 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
       if (weights.has('节奏') && m.role === 'pacing') score += 5;
       if (weights.has('配音') && m.role === 'voice') score += 5;
       if (weights.has('适配') && ['M013', 'M093', 'M094', 'M045'].includes(m.id)) score += 5;
+      let hardBlocked = false;
       if (noSample) {
         if (m.id === 'M066') score += 25;
         else if (['M003', 'M013', 'M005', 'M020'].includes(m.id)) score += 16;
-        else if (['proof', 'staging'].includes(m.role)) score -= 12;
+        else if (['proof', 'staging'].includes(m.role)) {
+          score -= 18;
+          hardBlocked = true;
+        }
       }
 
       const st = feedbackStats && typeof feedbackStats.get === 'function' ? feedbackStats.get(m.id) : null;
       if (st && Number.isFinite(st.delta)) score += st.delta;
 
       const reasons = [];
-      if (noSample && ['M066', 'M003', 'M013', 'M005', 'M020'].includes(m.id)) {
+      if (hardBlocked) {
+        reasons.push('无实物样机时较难实拍验证');
+      } else if (noSample && ['M066', 'M003', 'M013', 'M005', 'M020'].includes(m.id)) {
         reasons.push('无实物样机优先方案');
       }
       if (hitTags.length) {
@@ -544,31 +544,57 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
         reasons.push(`历史反馈曾踩坑（已降权 ${st.delta}）`);
       }
       if (!reasons.length) {
-        reasons.push(`${slot.title.replace(/^[①②]\s*/, '')}高频核心方法`);
+        reasons.push(`${slot.title.replace(/^[①②]\s*/, '')}通用备选方法`);
       }
-      return { method: m, score, reasons, reason: reasons.join(' · '), stat: st || null };
+      return { method: m, score: Math.round(score * 10) / 10, hardBlocked, reasons, reason: reasons.join(' · '), stat: st || null };
     });
 
-    // 同槽位内做多样性微调选出 Top N
-    const picked = [];
+    // 完整排行榜排序（前列保留轻微多样性，尾部全部保留供展开多选）
+    const ranked = [];
     const pool = [...scored];
-    while (picked.length < limit && pool.length) {
+    while (pool.length) {
       let best = 0, highest = -Infinity;
       pool.forEach((item, i) => {
         let adj = item.score;
-        for (const other of picked) {
-          if (other.method.role === item.method.role) adj -= 1.8;
-          if (other.method.tags.every(t => item.method.tags.includes(t))) adj -= 2.5;
+        if (ranked.length < limit) {
+          for (const other of ranked) {
+            if (other.method.role === item.method.role) adj -= 1.8;
+            if (other.method.tags.every(t => item.method.tags.includes(t))) adj -= 2.5;
+          }
         }
         if (adj > highest) { highest = adj; best = i; }
       });
-      picked.push(pool.splice(best, 1)[0]);
+      ranked.push(pool.splice(best, 1)[0]);
     }
+
+    // 排行榜分档：top（强烈推荐）/ rec（推荐）/ neutral（备选）/ avoid（暂不推荐）
+    const avoidStart = Math.max(limit + 1, Math.ceil(ranked.length * 0.72));
+    ranked.forEach((item, idx) => {
+      item.rank = idx + 1;
+      const isAvoid = item.hardBlocked || (item.stat && item.stat.delta < 0) || (idx >= avoidStart && item.score <= 6);
+      if (isAvoid) {
+        item.tier = 'avoid';
+        item.tierBadge = '⚠️ 暂不推荐';
+        if (!item.hardBlocked && !(item.stat && item.stat.delta < 0)) {
+          item.reason = `与当前商品/痛点匹配度偏低 · ${item.reason}`;
+        }
+      } else if (idx === 0) {
+        item.tier = 'top';
+        item.tierBadge = '🔥 Top 1 强烈推荐';
+      } else if (idx < limit && item.score >= 5) {
+        item.tier = 'rec';
+        item.tierBadge = `✨ AI 推荐 #${idx + 1}`;
+      } else {
+        item.tier = 'neutral';
+        item.tierBadge = '备选方案';
+      }
+    });
 
     return {
       ...slot,
-      candidates: picked,
-      allMethods: candidates
+      candidates: ranked.slice(0, limit),
+      ranked,
+      allMethods: slotAll
     };
   });
 }

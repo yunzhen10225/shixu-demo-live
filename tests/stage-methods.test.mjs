@@ -193,7 +193,9 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
   assert.match(needsHtml, /立项与市场判断/);
   assert.match(needsHtml, /人群分层与痛点深挖/);
   assert.match(needsHtml, /💡 推荐理由：/);
-  assert.doesNotMatch(needsHtml, /0 张/);
+  assert.doesNotMatch(needsHtml, /·\s*0 张/);
+  assert.match(needsHtml, /🔥 Top 1 强烈推荐/);
+  assert.match(needsHtml, /展开更多选择/);
   assert.equal((needsHtml.match(/checked/g) || []).length, 2);
 
   // 2) script / production / review：无购买方向决策 UI，只有一行只读摘要 + 回第 1 步链接 + 各自双槽位专属方法卡
@@ -217,7 +219,9 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
     assert.match(html, new RegExp(expectedGroups));
     assert.match(html, new RegExp(expectedSlot));
     assert.match(html, /💡 推荐理由：/);
-    assert.doesNotMatch(html, /0 张/);
+    assert.doesNotMatch(html, /·\s*0 张/);
+    assert.match(html, /🔥 Top 1 强烈推荐/);
+    assert.match(html, /展开更多选择/);
     assert.equal((html.match(/checked/g) || []).length, 2);
     assert.match(html, new RegExp(`data-stage-panel="w-ui-2:${stage}"`));
   }
