@@ -576,6 +576,43 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       record(state,w,'本机',body.title,[body.detail,body.note,'此步骤没有提交付费视频生成。']);
       saveState(true);return jsonResp({ok:true});
     }
+    if (path === '/api/method-feedback' && method === 'POST') {
+      const method_id = String(body.method_id || '').trim();
+      const verdict = body.verdict === 'down' ? 'down' : body.verdict === 'up' ? 'up' : '';
+      if (!method_id || !verdict) return jsonResp({ error: '缺少方法卡编号或反馈结果' }, 400);
+      const work_id = String(body.work_id || '').trim();
+      const video_id = String(body.video_id || '').trim();
+      const work_title = String(body.work_title || '').trim();
+      state.method_feedback = Array.isArray(state.method_feedback) ? state.method_feedback : [];
+      const keyMatch = x => x.method_id === method_id && (x.work_id || '') === work_id && (x.video_id || '') === video_id;
+      const existingIdx = state.method_feedback.findIndex(keyMatch);
+      let action = 'saved';
+      if (existingIdx >= 0) {
+        if (state.method_feedback[existingIdx].verdict === verdict) {
+          state.method_feedback.splice(existingIdx, 1);
+          action = 'removed';
+        } else {
+          state.method_feedback[existingIdx] = { ...state.method_feedback[existingIdx], verdict, updated_at: new Date().toISOString() };
+          action = 'updated';
+        }
+      } else {
+        state.method_feedback.unshift({
+          id: 'mfb-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6),
+          method_id,
+          verdict,
+          work_id,
+          video_id,
+          work_title,
+          created_at: new Date().toISOString()
+        });
+      }
+      const w = work_id ? state.works.find(x => x.id === work_id) : null;
+      if (w) {
+        record(state, w, '人工', `方法卡反馈 · ${method_id}`, [action === 'removed' ? '已撤销反馈' : verdict === 'up' ? '实测有效（后续 AI 推荐提权）' : '本场景不适用（后续 AI 推荐降权）', video_id ? `视频：${video_id}` : ''].filter(Boolean));
+      }
+      saveState(true);
+      return jsonResp({ ok: true, action, method_feedback: state.method_feedback });
+    }
     if (path === '/api/team-rules' && method === 'POST') {
       const text = String(body.text || '').trim();
       if (!text) return jsonResp({ error: '规则内容不能为空' }, 400);

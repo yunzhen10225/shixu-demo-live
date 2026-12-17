@@ -1,5 +1,5 @@
 import {checkScript, checkProduction} from './checks.js';
-import {methods,recommendMethods} from './methods.js';
+import {methods,recommendMethods,computeMethodStats} from './methods.js';
 import {observation,compareOpenings} from './attribution.js';
 import {logScript,record} from './process-log.js';
 
@@ -25,9 +25,10 @@ export function invalidate(state,w,from) {
   if(from==='needs') {w.research_approved=false; delete w.user_choices;}
 }
 
-export function chooseMethods(w,module=w.module) {
+export function chooseMethods(w,module=w.module,state=null) {
   const s=w.strategy||{};
-  return recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,ids:s.methodIds||[]},5);
+  const stats=state?computeMethodStats(state):null;
+  return recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,ids:s.methodIds||[]},5,stats);
 }
 export function matched(state,w,result) {
   return state.snapshots.filter(x=>x.work_id===w.id && x.result_id && x.result_id===result?.id && !x.demo)
@@ -80,7 +81,7 @@ export function runIssue(state,w,target) {
 export function prepare(state,w){
   const refs=(state.assets||[]).filter(a=>(w.asset_ids?.includes(a.id)||Object.values(w.creative_reference_plan||{}).some(x=>x?.reference_id===a.id))&&a.status!=='rejected'&&a.use_status!=='rejected'&&!a.rejected_at)
     .map(a=>({title:a.title,note:String(a.note||'').slice(0,1000),source_url:/^https?:\/\//i.test(a.source_url)?a.source_url:''}));
-  const strategy={...w.strategy,methodIds:chooseMethods(w).map(m=>m.id)};
+  const strategy={...w.strategy,methodIds:chooseMethods(w,w.module,state).map(m=>m.id)};
   if(w.module==='review')strategy.feedback=[strategy.feedback,strategy.reviewNotes].filter(Boolean).join('\n');
   const script=active(state,w,'script');
   const list=['needs','script','production','breakdown','review','ads','shop']

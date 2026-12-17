@@ -9,7 +9,7 @@ import {createAssistant} from './assistant.js';
 import {createRemake} from './remake.js';
 import {initDesk,renderDesk,versionSelect} from './desk.js';
 import {matched,active,checks,runIssue} from './flow.js';
-import {methods,coverage,videoIndex} from './methods.js';
+import {methods,coverage,videoIndex,recommendMethods,computeMethodStats} from './methods.js';
 import {parseMetrics,localMinute} from './metric-input.js';
 import {integrationView,initIntegrations} from '/integrations.js';
 import {supervisionView,gateButton,initSupervision} from '/supervision.js';
@@ -152,7 +152,8 @@ function getNeedsChoices(w,s){
   needsChoicesByWork[wid]={
    tier:w?.user_choices?.tier_key||'high_intent',
    painIndices:pains.length?[Math.max(0,pains.findIndex(p=>p.summary_zh===w.strategy?.pain))]:[],
-   sceneIndex:Math.max(0,scenes.findIndex(s=>s.scene_name===w.strategy?.scene))
+   sceneIndex:Math.max(0,scenes.findIndex(s=>s.scene_name===w.strategy?.scene)),
+   methodIds:Array.isArray(w?.strategy?.methodIds)&&w.strategy.methodIds.length?[...w.strategy.methodIds]:null
   };
  }
  const ch=needsChoicesByWork[wid];
@@ -160,6 +161,15 @@ function getNeedsChoices(w,s){
  if(!ch.painIndices.length&&pains.length)ch.painIndices=[0];
  if(ch.sceneIndex<0||ch.sceneIndex>=scenes.length)ch.sceneIndex=0;
  return ch;
+}
+function getSuggestedMethodsForNeeds(w,s,ch){
+ const pains=Array.isArray(s?.pains)?s.pains:[];
+ const scenes=Array.isArray(s?.real_scenes)?s.real_scenes:[];
+ const pickedPain=pains[ch.painIndices[0]]?.summary_zh||w.strategy?.pain||'';
+ const pickedScene=scenes[ch.sceneIndex]?.scene_name||w.strategy?.scene||'';
+ const statsMap=computeMethodStats(state);
+ const suggested=recommendMethods({title:w.title,brief:w.brief,module:'script',tier:ch.tier,pain:pickedPain,scene:pickedScene},5,statsMap);
+ return {suggested,statsMap};
 }
 function buildNeedsChoicesPayload(w){
  const needsStruct=(state?.results||[]).find(r=>!r.stale&&r.workId===w?.id&&r.structured?.kind==='needs')?.structured;
@@ -170,12 +180,15 @@ function buildNeedsChoicesPayload(w){
  const scenes=Array.isArray(needsStruct.real_scenes)?needsStruct.real_scenes:[];
  const pickedPains=ch.painIndices.map(i=>pains[i]).filter(Boolean).map(p=>({...p}));
  const pickedScene=scenes[ch.sceneIndex]||null;
+ const {suggested}=getSuggestedMethodsForNeeds(w,needsStruct,ch);
+ const selectedMethodIds=Array.isArray(ch.methodIds)?ch.methodIds:suggested.slice(0,3).map(m=>m.id);
  return {
   tier_key:ch.tier,
   tier_label:TIER_LABELS[ch.tier]||ch.tier,
   tier_desc:l2[ch.tier]||'',
   selected_pains:pickedPains,
-  selected_scene:pickedScene?{scene_name:pickedScene.scene_name,usage_context:pickedScene.usage_context,visual_details:pickedScene.visual_details}:null
+  selected_scene:pickedScene?{scene_name:pickedScene.scene_name,usage_context:pickedScene.usage_context,visual_details:pickedScene.visual_details}:null,
+  selected_method_ids:selectedMethodIds
  };
 }
 function renderNeedsStructured(s,r,w,isLatest){
@@ -195,6 +208,9 @@ function renderNeedsStructured(s,r,w,isLatest){
  const painsHtml=pains.length?`<div class="sx-section"><div class="sx-sec-title"><span>② 选择一个购买动机（已选 ${ch.painIndices.length}/${pains.length}）</span><small>其他动机可单独起稿</small></div><div class="sx-pain-grid">${pains.map((p,idx)=>{const url=safeUrl(p.source_url);const isSearch=Boolean(p.source_is_search);const on=ch.painIndices.includes(idx);return `<article class="sx-pain-card sx-pickable-card ${on?'selected':'unselected'}" aria-pressed="${on}" data-toggle-pain="${idx}" data-work-id="${esc(w.id)}" role="button" tabindex="0"><div class="sx-pain-top"><span class="sx-pain-tag">${esc(p.tag||'买家痛点')}</span><div class="sx-pain-badges">${p.evidence_level?`<span class="sx-ev-badge ${evBadgeClass(p.evidence_level)}">${esc(p.evidence_level)}</span>`:''}${p.source_platform?`<span class="sx-platform-pill">${esc(p.source_platform)}</span>`:''}</div></div>${p.quote_original?`<blockquote class="sx-quote">${esc(p.quote_original)}</blockquote>`:''}<p class="sx-pain-summary">${esc(p.summary_zh||'')}</p><div class="sx-pain-foot sx-pain-foot-between"><span class="sx-pick-badge ${on?'on':''}">${on?'已选入脚本':'☐ 点击加入'}</span>${url?`<a class="sx-source-btn ${isSearch?'is-search':''}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${isSearch?'搜原帖 ↗':'来源 ↗'}</a>`:''}</div></article>`;}).join('')}</div></div>`:'';
  const hasSab=sab.situation||sab.product_action||sab.user_benefit||sab.boundary;
  const sabHtml=hasSab?`<div class="sx-section"><div class="sx-sec-title"><span>③ SAB 脚本主线</span><small>先场景共鸣 → 再亮产品 → 再给结果</small></div><div class="sx-sab-grid"><div class="sx-sab-card"><span class="sx-sab-k">S · 场景（不讲产品）</span><p>${esc(sab.situation||'—')}</p></div><div class="sx-sab-card"><span class="sx-sab-k">A · 优势（产品动作）</span><p>${esc(sab.product_action||'—')}</p></div><div class="sx-sab-card"><span class="sx-sab-k">B · 利益（用户结果）</span><p>${esc(sab.user_benefit||'—')}</p></div></div>${sab.boundary?`<div class="sx-boundary-alert"><strong>🚫 红线：</strong><span>${esc(sab.boundary)}</span></div>`:''}</div>`:'';
+ const {suggested,statsMap}=getSuggestedMethodsForNeeds(w,s,ch);
+ const pickedMethodIds=Array.isArray(ch.methodIds)?ch.methodIds:suggested.slice(0,3).map(m=>m.id);
+ const methodRecHtml=suggested.length?`<div class="sx-section"><div class="sx-sec-title"><span>④ 🤖 AI 推荐方法卡（已选 ${pickedMethodIds.length}/5）</span><small>按上方所选人群、痛点 + 历史视频反馈动态排序，选完自动带入脚本</small></div><div class="sx-pain-grid">${suggested.map((m,idx)=>{const on=pickedMethodIds.includes(m.id);const st=statsMap.get(m.id);const stStyle=st?.tone==='good'?'background:#e8f5ee;color:#1f5c3a;border:1px solid #b9dec8':st?.tone==='warn'?'background:#fdf2f2;color:#9b2c2c;border:1px solid #f5c6c6':'background:#f3f4f6;color:#4b5563';return `<article class="sx-pain-card sx-pickable-card ${on?'selected':'unselected'}" aria-pressed="${on}" data-toggle-method="${esc(m.id)}" data-work-id="${esc(w.id)}" role="button" tabindex="0"><div class="sx-pain-top"><span class="sx-pain-tag">✨ AI 推荐 #${idx+1} · ${esc(m.id)}</span><div class="sx-pain-badges">${st?.badge?`<span class="sx-platform-pill" style="${stStyle}">${esc(st.badge)}</span>`:'<span class="sx-platform-pill">待实测验证</span>'}</div></div><p class="sx-pain-summary" style="font-weight:600;margin-bottom:4px">${esc(m.title)}</p><p class="sx-pain-summary">${esc(m.rule)}</p><div class="sx-pain-foot sx-pain-foot-between"><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选入本条脚本':'☐ 点击选用'}</span><small style="color:var(--muted)">${esc(m.when)}</small></div></article>`;}).join('')}</div></div>`:'';
  const deepBlocks=[
   aud?.l1_trigger?`<div class="sx-subcard info"><h4>触发瞬间</h4><p>${esc(aud.l1_trigger)}</p></div>`:'',
   aud?.l3_objections?.length?`<div class="sx-subcard warn"><h4>买前顾虑（实拍证据）</h4><ul>${aud.l3_objections.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'',
@@ -203,10 +219,10 @@ function renderNeedsStructured(s,r,w,isLatest){
  ].filter(Boolean);
  const deepFold=(deepBlocks.length||sources.length||r3)?`<details class="sx-fold" style="margin-top:16px"><summary><span>调研来源与反例</span><small>${sources.length?`${sources.length} 条外链`:'详情'}</small></summary><div class="sx-fold-body">${deepBlocks.length?`<div class="sx-two-col">${deepBlocks.join('')}</div>`:''}${r3&&(r3.who||r3.why_now||r3.how_prove)?`<div class="sx-readiness-box"><strong>✅ 开拍准入 3 问</strong><div class="sx-sab-grid" style="margin-top:8px"><div class="sx-sab-card"><strong>卖给谁</strong><p>${esc(r3.who||'—')}</p></div><div class="sx-sab-card"><strong>为什么现在买</strong><p>${esc(r3.why_now||'—')}</p></div><div class="sx-sab-card"><strong>怎么拍才信服</strong><p>${esc(r3.how_prove||'—')}</p></div></div></div>`:''}${sources.length?`<div class="sx-sources-list" style="margin-top:12px">${sources.map(src=>`<a class="sx-source-chip" href="${esc(safeUrl(src.url))}" target="_blank" rel="noopener noreferrer"><span>${esc(src.title||src.url)}</span><span class="sx-ext">↗</span></a>`).join('')}</div>`:''}</div></details>`:'';
  const pickedSceneName=scenes[ch.sceneIndex]?.scene_name||'';
- const choiceSummary=`${(TIER_LABELS[ch.tier]||'强需求').replace(/（.*?）/,'')} · ${pains[ch.painIndices[0]]?.summary_zh||'待补购买动机'}${pickedSceneName?` · 场景：${pickedSceneName}`:''}`;
- const ctaHtml=(isLatest&&!['running','queued'].includes(w.status))?`<div class="sx-locked-summary"><strong>当前选择</strong><span>${esc(choiceSummary)}</span></div><div class="sx-cta-bar"><button type="button" class="btn primary sx-cta-main" data-desk="selected" data-owner="${esc(w.id)}">确认所选方向和证据</button><button type="button" class="btn sx-cta-sec" data-run="${esc(w.id)}">重新调研</button></div>`:'';
+ const choiceSummary=`${(TIER_LABELS[ch.tier]||'强需求').replace(/（.*?）/,'')} · ${pains[ch.painIndices[0]]?.summary_zh||'待补购买动机'}${pickedSceneName?` · 场景：${pickedSceneName}`:''}${pickedMethodIds.length?` · 方法卡：${pickedMethodIds.join(' / ')}`:''}`;
+ const ctaHtml=(isLatest&&!['running','queued'].includes(w.status))?`<div class="sx-locked-summary"><strong>当前选择</strong><span>${esc(choiceSummary)}</span></div><div class="sx-cta-bar"><button type="button" class="btn primary sx-cta-main" data-desk="selected" data-owner="${esc(w.id)}">确认所选方向与方法卡</button><button type="button" class="btn sx-cta-sec" data-run="${esc(w.id)}">重新调研</button></div>`:'';
  const rawFold=r.report?`<details class="sx-raw-fold"><summary>查看原始 Markdown 文字稿</summary><div class="report">${md(r.report)}</div></details>`:'';
- return `${metaChips?`<div class="sx-meta-strip">${metaChips}</div>`:''}${s0Html}${tierHtml}${painsHtml}${sabHtml}${ctaHtml}${deepFold}${rawFold}`;
+ return `${metaChips?`<div class="sx-meta-strip">${metaChips}</div>`:''}${s0Html}${tierHtml}${painsHtml}${sabHtml}${methodRecHtml}${ctaHtml}${deepFold}${rawFold}`;
 }
 function renderScriptStructured(s,r,w,isLatest){
  const shots=Array.isArray(s.shots)?s.shots:[];
@@ -407,12 +423,19 @@ let methodQ='',methodGroup='',mode='cards',limit=18;
 const groupName=id=>coverage.groups.find(g=>g.id===id)?.title||'';
 function methodResults(){
  const q=methodQ.trim().toLowerCase();
+ const statsMap=computeMethodStats(state);
  const hit=m=>(!methodGroup||m.group===methodGroup)&&[groupName(m.group),...Object.values(m)].join(' ').toLowerCase().includes(q);
- const cards=methods.filter(hit),topics=videoIndex.map((x,i)=>({...x,number:i+1})).filter(hit);
+ const cards=methods.filter(hit).sort((a,b)=>(statsMap.get(b.id)?.delta||0)-(statsMap.get(a.id)?.delta||0)),topics=videoIndex.map((x,i)=>({...x,number:i+1})).filter(hit);
  const listing=mode==='cards'?cards:topics;
- const tile=m=>`<article class="surface method-tile"><div class="section-top"><small>${esc(groupName(m.group))} · ${esc(m.id)}</small>
- <button class="small-link" data-copy-text="${esc([m.title,m.rule,m.when,m.boundary].join('\n'))}" data-copy-label="方法">复制</button></div>
- <h2>${esc(m.title)}</h2><p>${esc(m.rule)}</p><small>适用 · ${esc(m.when)}</small><small>注意 · ${esc(m.boundary)}</small></article>`;
+ const tile=m=>{
+  const st=statsMap.get(m.id);
+  const stStyle=st?.tone==='good'?'background:#e8f5ee;color:#1f5c3a;border:1px solid #b9dec8':st?.tone==='warn'?'background:#fdf2f2;color:#9b2c2c;border:1px solid #f5c6c6':'background:#f3f4f6;color:#4b5563';
+  const deltaStr=st?.delta?` · 推荐权 ${st.delta>0?'+':''}${st.delta}`:'';
+  return `<article class="surface method-tile"><div class="section-top"><small>${esc(groupName(m.group))} · ${esc(m.id)}</small>
+  <button class="small-link" data-copy-text="${esc([m.title,m.rule,m.when,m.boundary].join('\n'))}" data-copy-label="方法">复制</button></div>
+  ${st?.badge?`<div style="margin:4px 0 6px"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:500;${stStyle}">${esc(st.badge+deltaStr)}</span></div>`:''}
+  <h2>${esc(m.title)}</h2><p>${esc(m.rule)}</p><small>适用 · ${esc(m.when)}</small><small>注意 · ${esc(m.boundary)}</small></article>`;
+ };
  const topic=m=>`<article class="topic"><small>#${m.number}　${esc(groupName(m.group))}</small><strong>${esc(m.tags.join(' · ')||'未标注主题')}</strong>
  <span>${m.methods.map(id=>`<button class="small-link" data-ux="method" data-key="${esc(id)}">${esc(id)}</button>`).join(' ')}</span></article>`;
  return `<div class="tabs"><button data-ux="cards" aria-pressed="${mode==='cards'}">方法卡<small>${cards.length}</small></button><button data-ux="index" aria-pressed="${mode==='index'}">视频主题索引<small>${topics.length}</small></button></div>
@@ -420,7 +443,9 @@ function methodResults(){
  ${listing.length>limit?`<button class="btn more" data-ux="more">再看 ${Math.min(listing.length-limit,18)} 条</button>`:''}`;
 }
 function methodsView(){
- return pageTitle('方法库','',`${coverage.videos} 条视频按主题分类，其中 ${coverage.sourceVideos} 条提炼出 ${coverage.cards} 张方法卡。效果还需用自己的作品验证。`)+
+ const statsMap=computeMethodStats(state);
+ const tracked=[...statsMap.values()].filter(x=>x.delta!==0||x.uses>0).length;
+ return pageTitle('方法库','',`${coverage.videos} 条视频提炼出 ${coverage.cards} 张方法卡；当前已有 ${tracked} 张关联到真实作品/视频反馈，调研推荐会自动按实测表现调权。`)+
  `<div class="tool-line">${filterSearch('method-search','搜索做法、场景或注意事项',methodQ)}
  <select id="method-group" class="pick" aria-label="方法分类"><option value="">全部分类</option>${coverage.groups.map(g=>`<option value="${g.id}" ${g.id===methodGroup?'selected':''}>${esc(g.title)}</option>`).join('')}</select></div>
  <div id="method-results">${methodResults()}</div>`;
@@ -525,13 +550,17 @@ function diagnosis(){
  const demo=state.snapshots.filter(s=>s.demo), real=state.snapshots.filter(s=>!s.demo);
  const tasks=state.works.filter(w=>['review','ads','shop'].includes(w.module));
  const row=s=>{
-  const version=state.results.find(r=>r.id===s.result_id&&r.module==='script'),work=version&&state.works.find(w=>w.id===version.workId);
+  const version=state.results.find(r=>r.id===s.result_id&&r.module==='script'),work=(version&&state.works.find(w=>w.id===version.workId))||(s.work_id&&state.works.find(w=>w.id===s.work_id))||null;
   const pct=v=>v==null?null:v+'%';
   const values={'播放量':s.views,'3 秒留存':pct(s.retention_3s),'完播率':pct(s.completion_rate),'商品点击':s.product_clicks,'订单':s.orders,'盲评分':s.blind_score_v0};
+  const usedMethodIds=[...new Set((Array.isArray(version?.method_ids)&&version.method_ids.length?version.method_ids:(version?.strategy?.methodIds||work?.strategy?.methodIds||[])).filter(id=>methods.some(m=>m.id===id)))];
+  const feedbacks=Array.isArray(state.method_feedback)?state.method_feedback:[];
+  const fbStrip=(!s.demo&&usedMethodIds.length)?`<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)"><div style="font-size:12px;color:var(--muted);margin-bottom:6px">🎯 本条视频使用的方法卡反馈（点击后实时调整下一次 AI 推荐权重）：</div><div style="display:flex;flex-wrap:wrap;gap:6px">${usedMethodIds.map(mid=>{const m=methods.find(x=>x.id===mid);const fb=feedbacks.find(x=>x.method_id===mid&&(x.work_id||'')===(work?.id||'')&&(x.video_id||'')===(s.video_id||''));return `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px;background:var(--bg)"><strong>${esc(mid)}</strong><span>${esc(m?.title||'')}</span><button type="button" class="sx-mini-btn ${fb?.verdict==='up'?'accent':''}" data-method-fb="up" data-method-id="${esc(mid)}" data-work-id="${esc(work?.id||'')}" data-work-title="${esc(work?.title||'')}" data-video-id="${esc(s.video_id||'')}">👍 有效</button><button type="button" class="sx-mini-btn ${fb?.verdict==='down'?'accent':''}" data-method-fb="down" data-method-id="${esc(mid)}" data-work-id="${esc(work?.id||'')}" data-work-title="${esc(work?.title||'')}" data-video-id="${esc(s.video_id||'')}">👎 不适用</button></span>`;}).join('')}</div></div>`:'';
   return `<article class="metrics"><div class="section-top"><strong>${esc(s.video_id||'未命名视频')}</strong>
-   ${s.demo?'':work?`<button class="small-link" data-work="${esc(work.id)}">${esc(work.title)} · v${version.revision} ${icon('right')}</button>`:'<small>未关联脚本</small>'}</div>
+   ${s.demo?'':work?`<button class="small-link" data-work="${esc(work.id)}">${esc(work.title)}${version?` · v${version.revision}`:''} ${icon('right')}</button>`:'<small>未关联脚本</small>'}</div>
    <small>${esc([s.account,s.traffic_source,s.captured_at?'采集于 '+when(s.captured_at):'',s.window_hours!=null?'发布后 '+Math.floor(s.window_hours*10)/10+' 小时':''].filter(Boolean).join(' · '))}</small>
    <dl>${Object.entries(values).map(([k,v])=>`<div><dt>${k}</dt><dd>${v==null?'未知':esc(v)}</dd></div>`).join('')}</dl>
+   ${fbStrip}
    ${!s.demo?`<div class="section-top"><small>${esc(!work?'未关联脚本，仅供单独观察。':observation(s).reason)}</small>${work?`<button class="small-link" data-desk="trace" data-owner="${esc(work.id)}">过程与归因</button>`:''}<button class="btn small" data-diagnose="${esc(s.id)}">建立诊断任务</button></div>`:''}</article>`;
  };
  const rules=Array.isArray(state.team_rules)?state.team_rules:[];
@@ -753,7 +782,7 @@ function metricError(f,err){
 }
 function rejectAssetForm(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(!usableAsset(a))return preview(key);modal('停用素材',`<form id="asset-reject-form" data-id="${esc(a.id)}"><p>${esc(a.title)}</p><div class="field"><label for="rejection-note">具体停用原因</label><textarea id="rejection-note" name="note" required minlength="8" autofocus placeholder="至少8字，说明错误、过期或不再适用的具体原因。"></textarea></div><p class="hint">原文件和历史记录保留，后续任务与制作不再使用这份素材。</p><div class="form-foot"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn danger">保存原因并停用</button></div></form>`);}
 async function preview(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(a.creative_reference)return creativeReferencePreview(a);let media='';const directUrl=assetFileUrl(a);const fetchSrc=directUrl||`/api/assets/${encodeURIComponent(a.id)}/file`;if(['.webp','.png','.jpg','.jpeg','.gif'].includes(a.extension))media=directUrl?`<img class="preview-large" src="${esc(directUrl)}" alt="${esc(a.title)}">`:`<div class="note">云端演示沙盒未打包该历史图片原件，保留元数据与指纹供查阅。</div>`;else if(videoAssets().includes(a)||a.extension==='.mp4')media=directUrl?`<video class="preview-large" controls src="${esc(directUrl)}"></video>`:`<div class="note">云端演示沙盒未打包该视频原件，保留元数据与指纹供查阅。</div>`;else if(['.mp3','.wav'].includes(a.extension))media=directUrl?`<audio controls src="${esc(directUrl)}"></audio>`:`<div class="note">云端演示沙盒未打包该音频原件。</div>`;else if(['.md','.txt','.csv','.json','.srt','.vtt'].includes(a.extension)){const text=await fetch(fetchSrc).then(r=>r.text());media=`<pre class="file-text">${esc(text.slice(0,24000))}</pre>`;}else media=directUrl?`<a class="btn" href="${esc(directUrl)}" target="_blank" rel="noopener">打开已登记文件</a>`:`<div class="note">该文件仅在本地索引中登记，云端沙盒未包含二进制原件。</div>`;modal('素材详情',`${media}<div class="section-heading"><h2>${esc(a.title)}</h2>${badge('muted',assetVerificationText(a))}</div><div class="metadata"><div><label>素材来源（用户声明）</label><p>${esc(originNames[a.origin]||originNames.unknown)}</p></div><div><label>使用状态</label><p>${esc(assetVerificationText(a))}</p></div>${!usableAsset(a)?`<div><label>停用原因</label><p>${esc(a.rejection_note||'未登记具体原因')}</p></div>`:''}<div><label>用途与备注</label><p>${esc(a.note||'未填写')}</p></div><div><label>标签</label><p>${esc(a.tags.join(' · ')||'未填写')}</p></div><div><label>原始文件</label><p>${esc(a.path)}</p></div><div><label>来源与范围</label><p>${esc(a.source_url||'本地文件')}<br>市场：${esc(a.market)} · 使用范围：${esc(a.rights)}</p></div><div><label>内容指纹</label><p>${esc(a.sha256)}</p></div></div>${usableAsset(a)?`<div class="card-actions">${videoAssets().includes(a)?`<button class="btn primary" data-remake-asset="${esc(a.id)}">拆解与复刻</button>`:''}<button class="btn danger" data-asset-reject="${esc(a.id)}">停用这份素材</button></div>`:''}`);}
-document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
+document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene],[data-toggle-method]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.methodFb){const res=await api('/method-feedback','POST',{method_id:b.dataset.methodId,verdict:b.dataset.methodFb,work_id:b.dataset.workId||'',work_title:b.dataset.workTitle||'',video_id:b.dataset.videoId||''});toast(res.action==='removed'?'已撤销该条方法卡反馈':b.dataset.methodFb==='up'?'已标记有效，后续调研 AI 推荐将自动提权':'已标记不适用，后续调研 AI 推荐将自动降权');return await refresh();}if(b.hasAttribute('data-toggle-method')){const wid=b.dataset.workId||selected;const mid=b.dataset.toggleMethod;const w=state.works.find(x=>x.id===wid);const ns=(state.results||[]).find(r=>r.workId===wid&&!r.stale&&r.structured?.kind==='needs')?.structured;if(w&&ns){const ch=getNeedsChoices(w,ns);const {suggested}=getSuggestedMethodsForNeeds(w,ns,ch);const current=Array.isArray(ch.methodIds)?[...ch.methodIds]:suggested.slice(0,3).map(m=>m.id);const idx=current.indexOf(mid);if(idx>=0)current.splice(idx,1);else if(current.length>=5){toast('最多同时选用 5 张方法卡');return;}else current.push(mid);ch.methodIds=current;render();$('[data-toggle-method="'+mid+'"]')?.focus({preventScroll:true});return;}}if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
  const wid=b.dataset.workId||selected;
  if(state.works.find(x=>x.id===wid)?.module===b.dataset.stepStage)delete viewingStageByWork[wid];
  else viewingStageByWork[wid]=b.dataset.stepStage;

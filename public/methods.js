@@ -81,8 +81,112 @@ function tokens(value) {
 }
 const has = (list,value) => list.split(' ').includes(value);
 
-// 只按输入与方法的适用条件排序。来源篇数与方法密度不作效果权重。
-export function recommendMethods(input={},limit=5) {
+export function computeMethodStats(state) {
+  const map = new Map();
+  if (!state || typeof state !== 'object') return map;
+  const ensure = id => {
+    let row = map.get(id);
+    if (!row) {
+      row = {
+        id, uses: 0, wins: 0, losses: 0, up: 0, down: 0,
+        retentionSum: 0, retentionCount: 0, scoreSum: 0, scoreCount: 0,
+        avgRetention3s: null, avgScore: null, delta: 0, badge: '', tone: 'neutral'
+      };
+      map.set(id, row);
+    }
+    return row;
+  };
+
+  const works = Array.isArray(state.works) ? state.works : [];
+  const results = Array.isArray(state.results) ? state.results : [];
+  const snapshots = Array.isArray(state.snapshots) ? state.snapshots.filter(s => !s.demo) : [];
+  const feedbacks = Array.isArray(state.method_feedback) ? state.method_feedback : [];
+
+  const workById = new Map(works.map(w => [w.id, w]));
+  const resultById = new Map(results.map(r => [r.id, r]));
+
+  // 1) 统计真实脚本/作品中方法卡使用次数
+  const countedWorkMethods = new Set();
+  for (const r of results) {
+    if (r.failed) continue;
+    const ids = Array.isArray(r.method_ids) && r.method_ids.length
+      ? r.method_ids
+      : (r.strategy?.methodIds || workById.get(r.workId)?.strategy?.methodIds || []);
+    for (const id of ids) {
+      if (!byId.has(id)) continue;
+      const key = `${r.workId || r.id}:${id}`;
+      if (countedWorkMethods.has(key)) continue;
+      countedWorkMethods.add(key);
+      ensure(id).uses += 1;
+    }
+  }
+
+  // 2) 绑定真实视频发布快照数据（3s留存、盲评分）
+  for (const s of snapshots) {
+    const res = s.result_id ? resultById.get(s.result_id) : null;
+    const work = (res && workById.get(res.workId)) || (s.work_id ? workById.get(s.work_id) : null);
+    const ids = (Array.isArray(res?.method_ids) && res.method_ids.length
+      ? res.method_ids
+      : (res?.strategy?.methodIds || work?.strategy?.methodIds || [])).filter(id => byId.has(id));
+    if (!ids.length) continue;
+
+    const r3 = s.retention_3s != null && Number.isFinite(Number(s.retention_3s)) ? Number(s.retention_3s) : null;
+    const sc = s.blind_score_v0 != null && Number.isFinite(Number(s.blind_score_v0)) ? Number(s.blind_score_v0) : null;
+
+    for (const id of new Set(ids)) {
+      const row = ensure(id);
+      if (r3 != null) {
+        row.retentionSum += r3;
+        row.retentionCount += 1;
+        if (r3 >= 35) row.wins += 1;
+        else if (r3 < 25) row.losses += 1;
+      }
+      if (sc != null) {
+        row.scoreSum += sc;
+        row.scoreCount += 1;
+        if (r3 == null) {
+          if (sc >= 80) row.wins += 1;
+          else if (sc < 75) row.losses += 1;
+        }
+      }
+    }
+  }
+
+  // 3) 累加人工复盘反馈（👍 有效 / 👎 不适用）
+  for (const fb of feedbacks) {
+    if (!fb || !byId.has(fb.method_id)) continue;
+    const row = ensure(fb.method_id);
+    if (fb.verdict === 'up') row.up += 1;
+    else if (fb.verdict === 'down') row.down += 1;
+  }
+
+  // 4) 汇总均值、推荐调权值 delta 与展示徽章
+  for (const row of map.values()) {
+    if (row.retentionCount > 0) row.avgRetention3s = Math.round((row.retentionSum / row.retentionCount) * 10) / 10;
+    if (row.scoreCount > 0) row.avgScore = Math.round((row.scoreSum / row.scoreCount) * 10) / 10;
+    const rawDelta = row.wins * 2.5 - row.losses * 2.5 + row.up * 3.0 - row.down * 3.5;
+    row.delta = Math.max(-9, Math.min(9, Math.round(rawDelta * 10) / 10));
+    const parts = [];
+    if (row.avgRetention3s != null) parts.push(`均3s留存 ${row.avgRetention3s}%`);
+    else if (row.avgScore != null) parts.push(`均盲评 ${row.avgScore}分`);
+    if (row.up > 0 || row.down > 0) parts.push(`👍${row.up}${row.down > 0 ? `/👎${row.down}` : ''}`);
+    if (!parts.length && row.uses > 0) parts.push(`已用 ${row.uses} 次`);
+    if (row.delta > 0) {
+      row.tone = 'good';
+      row.badge = `⭐ 实测有效${parts.length ? ' · ' + parts.join(' · ') : ''}`;
+    } else if (row.delta < 0) {
+      row.tone = 'warn';
+      row.badge = `⚠️ 曾踩坑${parts.length ? ' · ' + parts.join(' · ') : ''}`;
+    } else if (parts.length) {
+      row.tone = 'neutral';
+      row.badge = parts.join(' · ');
+    }
+  }
+  return map;
+}
+
+// 按输入与方法的适用条件排序；传入真实视频反馈统计时叠加实测调权。
+export function recommendMethods(input={},limit=5,feedbackStats=null) {
   const {module='',title,brief,tier,pain,scene,ids=[]}=input ?? {};
   const n=Number.isFinite(limit) ? Math.min(methods.length, Math.max(0, Math.floor(limit))) : 5;
   const selected=[...new Set(Array.isArray(ids)?ids:[ids])].map(id=>byId.get(id)).filter(Boolean).slice(0,n);
@@ -115,6 +219,10 @@ export function recommendMethods(input={},limit=5) {
       if (m.id==='M066') score+=25;
       else if (['M003','M013','M005','M020'].includes(m.id)) score+=16;
       else if (['proof','staging'].includes(m.role)) score-=12;
+    }
+    if (feedbackStats && typeof feedbackStats.get === 'function') {
+      const st = feedbackStats.get(m.id);
+      if (st && Number.isFinite(st.delta)) score += st.delta;
     }
     return {m,score};
   });
