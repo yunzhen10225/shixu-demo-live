@@ -1,23 +1,15 @@
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { join, extname, resolve, sep } from 'node:path';
+import { join, extname } from 'node:path';
 import scoreHandler from '../api/demo/score.js';
-import runStageHandler from '../api/demo/run-stage.js';
-import apiStatusHandler from '../api/demo/api-status.js';
-import generateFrameHandler from '../api/demo/generate-frame.js';
-import fetchSocialMetricsHandler from '../api/demo/fetch-social-metrics.js';
-import generateVideoHandler from '../api/demo/generate-video.js';
+import stageHandler from '../api/demo/run-stage.js';
+import frameHandler from '../api/demo/generate-frame.js';
+import centerHandler from '../api/demo/center.js';
+const handlers = new Map([['/api/demo/score',scoreHandler],['/api/demo/run-stage',stageHandler],
+  ['/api/demo/generate-frame',frameHandler],['/api/demo/center',centerHandler]]);
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const PUBLIC_DIR = resolve(join(ROOT, 'public'));
-const API_ROUTES = {
-  '/api/demo/score': scoreHandler,
-  '/api/demo/run-stage': runStageHandler,
-  '/api/demo/api-status': apiStatusHandler,
-  '/api/demo/generate-frame': generateFrameHandler,
-  '/api/demo/fetch-social-metrics': fetchSocialMetricsHandler,
-  '/api/demo/generate-video': generateVideoHandler
-};
+const PUBLIC_DIR = join(ROOT, 'public');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -36,41 +28,18 @@ const MIME = {
 const port = Number(process.env.PORT || 4173);
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
-  const handler = API_ROUTES[url.pathname];
-  if (handler) {
+  if (handlers.has(url.pathname)) {
+    req.query = Object.fromEntries(url.searchParams);
     let raw = '';
-    if (!['GET', 'HEAD'].includes((req.method || 'GET').toUpperCase())) {
-      for await (const chunk of req) raw += chunk;
-    }
+    for await (const chunk of req) raw += chunk;
     req.body = raw;
-    req.query = Object.fromEntries(url.searchParams.entries());
     res.status = code => { res.statusCode = code; return res; };
-    res.json = obj => {
-      if (!res.headersSent) res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify(obj));
-      return res;
-    };
-    try {
-      return await handler(req, res);
-    } catch (err) {
-      if (!res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: err?.message || 'Internal Server Error' }));
-      }
-      return;
-    }
+    res.json = obj => { res.end(JSON.stringify(obj)); return res; };
+    return handlers.get(url.pathname)(req, res);
   }
-  let decodedPath;
-  try {
-    decodedPath = decodeURIComponent(url.pathname);
-  } catch {
-    res.writeHead(400);
-    return res.end('Bad Request');
-  }
-  const rel = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
-  const file = resolve(PUBLIC_DIR, rel);
-  if ((file === PUBLIC_DIR || file.startsWith(PUBLIC_DIR + sep)) && existsSync(file) && statSync(file).isFile()) {
+  const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+  const file = join(PUBLIC_DIR, rel);
+  if (existsSync(file) && statSync(file).isFile()) {
     res.writeHead(200, { 'content-type': MIME[extname(file).toLowerCase()] || 'application/octet-stream' });
     return res.end(readFileSync(file));
   }

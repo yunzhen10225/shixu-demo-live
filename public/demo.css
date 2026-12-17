@@ -826,69 +826,6 @@
   color: #1c4730;
 }
 
-.sx-api-card {
-  padding: 18px;
-}
-.sx-api-kv {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid #edf0e8;
-}
-.sx-api-kv label {
-  display: block;
-  font-size: 10px;
-  color: #7d8978;
-  margin-bottom: 3px;
-}
-.sx-api-kv code {
-  display: block;
-  font-size: 11px;
-  padding: 4px 7px;
-  border-radius: 5px;
-  background: #f4f7f0;
-  color: #203c2d;
-  overflow-wrap: anywhere;
-}
-
-.sx-social-sync-bar {
-  margin-bottom: 16px;
-  padding: 16px 18px;
-}
-.sx-social-sync-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-.sx-social-sync-row input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid #d5ded0;
-  border-radius: 7px;
-  padding: 9px 12px;
-  font-size: 13px;
-  background: #fbfcf9;
-}
-.sx-gen-videos {
-  margin-top: 8px;
-}
-.sx-gen-video-item {
-  border: 1px solid #cfe0d3;
-  border-radius: 8px;
-  background: #ffffff;
-  padding: 6px;
-  margin-bottom: 8px;
-}
-.sx-gen-video-item video {
-  width: 100%;
-  max-height: 280px;
-  border-radius: 6px;
-  background: #101914;
-  display: block;
-}
-
 .sx-frame-gen-box {
   padding: 13px 14px;
   border-radius: 10px;

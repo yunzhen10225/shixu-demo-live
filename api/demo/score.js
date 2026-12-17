@@ -1,3 +1,4 @@
+import { metered } from '../../lib/center.mjs';
 import { createHash } from 'node:crypto';
 
 export const WEIGHTS = { HP: 20, AU: 15, NE: 15, AD: 15, BE: 10, EX: 15, CT: 10 };
@@ -19,67 +20,9 @@ function allowIp(ip) {
   const day = new Date().toISOString().slice(0, 10);
   const key = `${ip}:${day}`;
   const count = rateBucket.get(key) || 0;
-  if (count >= 40) return false;
+  if (count >= 12) return false;
   rateBucket.set(key, count + 1);
   return true;
-}
-
-function safeParseBody(rawBody) {
-  if (rawBody && typeof rawBody === 'object') return rawBody;
-  if (typeof rawBody === 'string') {
-    const trimmed = rawBody.trim();
-    if (!trimmed) return {};
-    return JSON.parse(trimmed);
-  }
-  return {};
-}
-
-function safeExtractJson(rawText) {
-  const text = String(rawText || '').trim();
-  if (!text) return null;
-  try { return JSON.parse(text); } catch {}
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence?.[1]) {
-    try { return JSON.parse(fence[1].trim()); } catch {}
-  }
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start !== -1 && end > start) {
-    try { return JSON.parse(text.slice(start, end + 1)); } catch {}
-  }
-  return null;
-}
-
-function normalizeEvalResult(parsed) {
-  if (!parsed || typeof parsed !== 'object' || !parsed.dimensions || typeof parsed.dimensions !== 'object') {
-    return null;
-  }
-  const dimensions = {};
-  let total = 0;
-  let validDims = 0;
-  for (const [k, w] of Object.entries(WEIGHTS)) {
-    const raw = parsed.dimensions[k];
-    if (raw && typeof raw === 'object' && Number.isFinite(Number(raw.score))) {
-      validDims++;
-    }
-    const clamped = Math.max(0, Math.min(5, Math.round(Number(raw?.score ?? 3))));
-    const conf = ['high', 'medium', 'low'].includes(String(raw?.confidence || '').toLowerCase())
-      ? String(raw.confidence).toLowerCase()
-      : 'medium';
-    dimensions[k] = {
-      score: clamped,
-      confidence: conf,
-      reason: String(raw?.reason || '模型未补充该维度说明。').trim()
-    };
-    total += (clamped / 5) * w;
-  }
-  if (validDims === 0) return null;
-  return {
-    total: Math.round(total * 100) / 100,
-    dimensions,
-    contaminated: Boolean(parsed.contaminated),
-    refusal: String(parsed.refusal || '')
-  };
 }
 
 function deterministicSandboxScore(scriptText) {
@@ -145,17 +88,13 @@ function deterministicSandboxScore(scriptText) {
   };
 }
 
-export default async function handler(req, res) {
+export default metered('score',handler);
+async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
   const startedAt = Date.now();
-  let body;
-  try {
-    body = safeParseBody(req.body);
-  } catch {
-    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
-  }
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const script = String(body.script || '').trim();
   const title = String(body.title || '未命名脚本').slice(0, 120);
 
@@ -172,70 +111,67 @@ export default async function handler(req, res) {
   }
 
   const scriptSha = createHash('sha256').update(script).digest('hex');
-  const geminiKey = String(req.headers['x-byok-gemini-key'] || '').trim() || process.env.GEMINI_API_KEY;
-  const apiKey = String(req.headers['x-byok-llm-key'] || '').trim() || process.env.LLM_API_KEY;
-  const baseUrl = (String(req.headers['x-byok-llm-base-url'] || '').trim() || process.env.LLM_BASE_URL || 'https://api.deepseek.com/v1').replace(/\/$/, '');
-  const model = String(req.headers['x-byok-llm-model'] || '').trim() || process.env.LLM_MODEL || 'deepseek-chat';
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.LLM_API_KEY;
+  const baseUrl = (process.env.LLM_BASE_URL || 'https://api.deepseek.com/v1').replace(/\/$/, '');
+  const model = process.env.LLM_MODEL || 'deepseek-chat';
 
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+  if ((geminiKey || apiKey) && !allowIp(ip)) {
+    return res.status(429).json({localLimit:true, error:'今日盲评次数已达上限（12 次），请明天再试。'});
+  }
 
-  const teamRules = Array.isArray(body.team_rules) ? body.team_rules.filter(r => r?.text).slice(0, 8) : [];
-  const rulesText = teamRules.length
-    ? `\n团队历史复盘沉淀的避坑规则（若脚本违背以下规则，请在对应维度扣分并在 reason 中指出）：\n` +
-      teamRules.map((r, i) => `${i + 1}. ${String(r.text).trim()}`).join('\n')
-    : '';
   const systemPrompt = [
     '你是独立清洁上下文的跨境带货短视频盲评器（Clean-context Evaluator）。',
     '你没有创作对话历史、没有曝光/销量实绩，也不能调用任何外部工具。',
     '严格按七维 0-5 整数打分，只返回合法 JSON，不要输出多余文字：',
     '{"dimensions":{"HP":{"score":0-5,"confidence":"high|medium|low","reason":"引用稿件依据"},"AU":{...},"NE":{...},"AD":{...},"BE":{...},"EX":{...},"CT":{...}},"contaminated":false,"refusal":""}',
-    '维度定义：HP(前3秒停滑钩子,20%) AU(美区受众贴合,15%) NE(痛点真实性,15%) AD(可视化商品证明,15%) BE(可信度与防夸大,10%) EX(口播节奏与可拍性,15%) CT(转化引导自然度,10%)。',
-    rulesText
-  ].filter(Boolean).join('\n');
+    '维度定义：HP(前3秒停滑钩子,20%) AU(美区受众贴合,15%) NE(痛点真实性,15%) AD(可视化商品证明,15%) BE(可信度与防夸大,10%) EX(口播节奏与可拍性,15%) CT(转化引导自然度,10%)。'
+  ].join('\n');
 
-  const hasByok = Boolean(String(req.headers['x-byok-gemini-key'] || '').trim() || String(req.headers['x-byok-llm-key'] || '').trim());
-  const canCallLive = (geminiKey || apiKey) ? (hasByok || allowIp(ip)) : false;
-
-  // 2A. Prefer Gemini clean-context evaluator (tools explicitly disabled, with multi-model 429 fallback)
-  if (geminiKey && canCallLive) {
-    const gModels = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
-    for (const gModel of gModels) {
-      try {
-        const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }] }],
-            generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-          }),
-          signal: AbortSignal.timeout(25000)
-        });
-        if (upstream.ok) {
-          const data = await upstream.json();
-          const content = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') || '{}';
-          const normalized = normalizeEvalResult(safeExtractJson(content));
-          if (normalized) {
-            return res.status(200).json({
-              mode: 'live_llm',
-              model: gModel,
-              latency_ms: Date.now() - startedAt,
-              usage: data.usageMetadata || null,
-              rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
-              script_sha256: scriptSha,
-              tool_events_observed: 0,
-              ...normalized,
-              weights: WEIGHTS,
-              labels: DIM_LABELS
-            });
-          }
+  // 2A. Prefer Gemini clean-context evaluator (tools explicitly disabled)
+  if (geminiKey) {
+    try {
+      const gModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+      const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+        })
+      });
+      if (upstream.ok) {
+        const data = await upstream.json();
+        const content = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('') || '{}';
+        const parsed = JSON.parse(content);
+        let total = 0;
+        for (const [k, w] of Object.entries(WEIGHTS)) {
+          const s = Number(parsed.dimensions?.[k]?.score ?? 3);
+          total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
         }
-      } catch {}
-    }
+        return res.status(200).json({
+          mode: 'live_llm',
+          model: gModel,
+          latency_ms: Date.now() - startedAt,
+          usage: data.usageMetadata || null,
+          rubric_version: 'product-ad-diagnostic-v0-cloud',
+          script_sha256: scriptSha,
+          tool_events_observed: 0,
+          total: Math.round(total * 100) / 100,
+          dimensions: parsed.dimensions,
+          contaminated: Boolean(parsed.contaminated),
+          refusal: String(parsed.refusal || ''),
+          weights: WEIGHTS,
+          labels: DIM_LABELS
+        });
+      }
+    } catch {}
   }
 
   // 2B. If LLM_API_KEY (OpenAI/DeepSeek compatible) is configured
-  if (apiKey && canCallLive) {
+  if (!geminiKey && apiKey) {
     try {
       const upstream = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
@@ -251,41 +187,50 @@ export default async function handler(req, res) {
             { role: 'system', content: systemPrompt },
             { role: 'user', content: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }
           ]
-        }),
-        signal: AbortSignal.timeout(25000)
+        })
       });
 
       if (upstream.ok) {
         const data = await upstream.json();
         const content = data.choices?.[0]?.message?.content || '{}';
-        const normalized = normalizeEvalResult(safeExtractJson(content));
-        if (normalized) {
-          return res.status(200).json({
-            mode: 'live_llm',
-            model,
-            latency_ms: Date.now() - startedAt,
-            usage: data.usage || null,
-            rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
-            script_sha256: scriptSha,
-            tool_events_observed: 0,
-            ...normalized,
-            weights: WEIGHTS,
-            labels: DIM_LABELS
-          });
+        const parsed = JSON.parse(content);
+        let total = 0;
+        for (const [k, w] of Object.entries(WEIGHTS)) {
+          const s = Number(parsed.dimensions?.[k]?.score ?? 3);
+          total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
         }
+        return res.status(200).json({
+          mode: 'live_llm',
+          model,
+          latency_ms: Date.now() - startedAt,
+          usage: data.usage || null,
+          rubric_version: 'product-ad-diagnostic-v0-cloud',
+          script_sha256: scriptSha,
+          tool_events_observed: 0,
+          total: Math.round(total * 100) / 100,
+          dimensions: parsed.dimensions,
+          contaminated: Boolean(parsed.contaminated),
+          refusal: String(parsed.refusal || ''),
+          weights: WEIGHTS,
+          labels: DIM_LABELS
+        });
       }
     } catch {
-      // Fall back gracefully to deterministic sandbox evaluation
+      // Let the caller reconcile the failed request before resubmitting.
     }
   }
 
-  // 3. Zero-cost deterministic sandbox evaluator (works out-of-the-box with no API key)
+  if (geminiKey || apiKey) {
+    return res.status(502).json({error:'未收到有效的模型评分，请先核对用量。本次没有生成分数。'});
+  }
+
+  // Keep the offline example limited to deployments without a text provider.
   const fallback = deterministicSandboxScore(script);
   return res.status(200).json({
     mode: 'sandbox_deterministic',
-    model: 'rubric-v0-sandbox (配置 LLM_API_KEY 即可无缝切换实时云端模型)',
+    model: '本地规则（演示）',
     latency_ms: Math.max(180, Date.now() - startedAt),
-    usage: { prompt_tokens: Math.round(script.length * 0.45), completion_tokens: 320, estimated_cost_cny: '¥0.000 (沙盒模式)' },
+    usage: null,
     rubric_version: 'product-ad-diagnostic-v0-sandbox',
     script_sha256: scriptSha,
     tool_events_observed: 0,
