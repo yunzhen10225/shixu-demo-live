@@ -376,7 +376,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
           script_id: payload.previous_results.find(r=>r.module==='script')?.id,
           strategy: structuredClone(payload.work.strategy),
           grounding_warning: data.grounding_warning || '',
-          method_ids: data.method_ids || [],
+          method_ids: (Array.isArray(data.method_ids) && data.method_ids.length) ? data.method_ids : (payload.work.strategy.methodIds || []),
           model: data.model,grounded_count:data.grounded_count,search_queries:data.search_queries,
           mode: data.mode || null,
           latency_ms: data.latency_ms || null,

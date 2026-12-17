@@ -1,5 +1,5 @@
 import {checkScript, checkProduction} from './checks.js';
-import {methods,recommendMethods,computeMethodStats} from './methods.js';
+import {methods,recommendMethods,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
 import {observation,compareOpenings} from './attribution.js';
 import {logScript,record} from './process-log.js';
 
@@ -25,10 +25,25 @@ export function invalidate(state,w,from) {
   if(from==='needs') {w.research_approved=false; delete w.user_choices;}
 }
 
-export function chooseMethods(w,module=w.module,state=null) {
+export function chooseMethods(w,module=w.module,state=null,limit=5) {
   const s=w.strategy||{};
   const stats=state?computeMethodStats(state):null;
-  return recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,ids:s.methodIds||[]},5,stats);
+  const strictStage=Object.hasOwn(STAGE_METHOD_GROUPS,module);
+  const stagePicked=Array.isArray(s.stageMethods?.[module])?s.stageMethods[module]:null;
+  const ids=stagePicked&&stagePicked.length?stagePicked:(s.methodIds||[]);
+  return recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,ids,strictStage},limit,stats);
+}
+export function stagePickedMethods(w,module=w.module,state=null) {
+  const s=w.strategy||{};
+  const allowed=STAGE_METHOD_GROUPS[module];
+  if (allowed) {
+    const saved=Array.isArray(s.stageMethods?.[module])
+      ? [...new Set(s.stageMethods[module])].filter(id=>{const m=methods.find(x=>x.id===id);return m&&allowed.includes(m.group);}).slice(0,5)
+      : [];
+    if (saved.length) return saved;
+    return chooseMethods(w,module,state,3).map(m=>m.id);
+  }
+  return chooseMethods(w,module,state,5).map(m=>m.id);
 }
 export function matched(state,w,result) {
   return state.snapshots.filter(x=>x.work_id===w.id && x.result_id && x.result_id===result?.id && !x.demo)
@@ -81,7 +96,8 @@ export function runIssue(state,w,target) {
 export function prepare(state,w){
   const refs=(state.assets||[]).filter(a=>(w.asset_ids?.includes(a.id)||Object.values(w.creative_reference_plan||{}).some(x=>x?.reference_id===a.id))&&a.status!=='rejected'&&a.use_status!=='rejected'&&!a.rejected_at)
     .map(a=>({title:a.title,note:String(a.note||'').slice(0,1000),source_url:/^https?:\/\//i.test(a.source_url)?a.source_url:''}));
-  const strategy={...w.strategy,methodIds:chooseMethods(w,w.module,state).map(m=>m.id)};
+  const strictStage=Object.hasOwn(STAGE_METHOD_GROUPS,w.module);
+  const strategy={...w.strategy,methodIds:stagePickedMethods(w,w.module,state),strictStage};
   if(w.module==='review')strategy.feedback=[strategy.feedback,strategy.reviewNotes].filter(Boolean).join('\n');
   const script=active(state,w,'script');
   const list=['needs','script','production','breakdown','review','ads','shop']
@@ -192,6 +208,18 @@ export function updateDesk(state,body){
   }
   requireValue(w && !['running','queued'].includes(w.status),'请先等当前任务运行完。');
   if(body.action==='edit')return editScript(state,w,body);
+  if(body.action==='stageMethods'){
+    const stage=clean(body.stage);
+    const allowed=STAGE_METHOD_GROUPS[stage];
+    requireValue(allowed,'请选择有效的阶段。');
+    const ids=[...new Set(Array.isArray(body.methodIds)?body.methodIds:[])].filter(v=>typeof v==='string'&&v.trim());
+    requireValue(ids.length>=1,'每个阶段至少保留 1 张方法卡。');
+    requireValue(ids.length<=5,'每个阶段最多选择 5 张方法卡。');
+    requireValue(ids.every(id=>{const m=methods.find(x=>x.id===id);return m&&allowed.includes(m.group);}),'所选方法卡不属于当前阶段的方法库。');
+    w.strategy={...(w.strategy||{}),stageMethods:{...(w.strategy?.stageMethods||{}),[stage]:ids}};
+    w.updated_at=now();
+    return w;
+  }
   if(body.action==='feedback'){
     const r=active(state,w,'script');
     requireValue(r&&r.id===body.result_id,'请关联当前脚本。');
@@ -243,6 +271,11 @@ export function updateDesk(state,body){
       s.reviewNotes=w.strategy?.reviewNotes;
       s.reviewEvidence=w.strategy?.reviewEvidence;
     }
+    const prevStageMethods=!branch&&w.strategy?.stageMethods?structuredClone(w.strategy.stageMethods):{};
+    const needsAllowed=STAGE_METHOD_GROUPS.needs;
+    const needsPicks=(s.methodIds||[]).filter(id=>{const m=methods.find(x=>x.id===id);return m&&needsAllowed.includes(m.group);});
+    if(needsPicks.length)prevStageMethods.needs=needsPicks.slice(0,5);
+    s.stageMethods=prevStageMethods;
     target.strategy=s;target.materialIds=body.materialIds;
     target.research_approved=s.decision==='推进';
     target.user_choices={tier_key:s.tier,tier_label:tiers[s.tier],selected_pains:[body.pain||{summary_zh:s.pain,tag:s.pain,source:s.sources,evidence_level:'人工提供'}],selected_scene:body.scene||{scene_name:s.scene}};

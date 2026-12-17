@@ -1,8 +1,10 @@
-import {methods,coverage,videoIndex,computeMethodStats} from './methods.js';
-import {tiers,kinds,active,matched,checks,chooseMethods,experiments,pairText,reviewSnapshot} from './flow.js';
+import {methods,coverage,videoIndex,computeMethodStats,recommendMethods,STAGE_METHOD_GROUPS,STAGE_LABELS,STAGE_GROUP_DESC,methodsForStage} from './methods.js';
+import {tiers,kinds,active,matched,checks,chooseMethods,stagePickedMethods,experiments,pairText,reviewSnapshot} from './flow.js';
 import {processDialog,comparisons,clock} from './process-view.js';
 let ctx;
-const h=x=>ctx.esc(String(x??''));
+const stagePanelOpen=new Map();
+const escFallback=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const h=x=>ctx?.esc?ctx.esc(String(x??'')):escFallback(x);
 const button=(action,label,id='',primary=false,data='')=>`<button type="button" class="btn small ${primary?'primary':''}" data-desk="${action}" data-owner="${h(id)}" ${data}>${h(label)}</button>`;
 const field=(key,title,value='',placeholder='',required=false,area=false)=>`<label class="field"><span>${h(title)}</span>${area?`<textarea rows="2" name="${key}" placeholder="${h(placeholder)}" ${required?'required':''}>${h(value)}</textarea>`:`<input name="${key}" value="${h(value)}" placeholder="${h(placeholder)}" ${required?'required':''}>`}</label>`;
 const select=(key,title,items,val)=>`<label class="field"><span>${title}</span><select name="${key}">${Object.entries(items).map(([id,name])=>`<option value="${h(id)}" ${id===val?'selected':''}>${h(name)}</option>`).join('')}</select></label>`;
@@ -65,7 +67,6 @@ function direction(w,action,fromSelection){
   const stage=active(state,w,'needs')?.structured?.stage0_verdict;
   const round=action==='research'?'2':action==='expand'?'3':String(prior.round||1);
   const s={...prior,round,tier:useSelection?chosen.tier_key||prior.tier:prior.tier,pain:useSelection?pain?.summary_zh:prior.pain,scene:useSelection?scene?.scene_name:prior.scene};
-  if(useSelection && !branch && Array.isArray(chosen.selected_method_ids) && chosen.selected_method_ids.length) s.methodIds=[...chosen.selected_method_ids];
   if(useSelection && prior.pain && prior.pain!==s.pain)Object.assign(s,{sources:'',decision:'待补证',priority:''});
   if(branch) Object.assign(s,{pain:'',priority:'',sources:'',scene:'',feedback:'',metric:'',decision:'待补证',methodIds:[]});
   if(action==='research'){
@@ -75,12 +76,14 @@ function direction(w,action,fromSelection){
     s.scene=prior.scene||'';
   }
   const statsMap=computeMethodStats(state);
-  const suggested=chooseMethods({...w,strategy:{...s,methodIds:[]}},'script',state);
+  const needsPool=methodsForStage('needs');
+  const suggested=recommendMethods({title:w.title,brief:w.brief,module:'needs',tier:s.tier,pain:s.pain,scene:s.scene,strictStage:true},5,statsMap);
   const suggestedIds=new Set(suggested.map(m=>m.id));
-  const pickedIds=(s.methodIds&&s.methodIds.length)?s.methodIds:suggested.slice(0,3).map(m=>m.id);
+  const savedNeeds=(Array.isArray(s.stageMethods?.needs)&&s.stageMethods.needs.length?s.stageMethods.needs:(s.methodIds||[])).filter(id=>needsPool.some(m=>m.id===id));
+  const pickedIds=savedNeeds.length?savedNeeds:suggested.slice(0,3).map(m=>m.id);
   const bank=state.materials||[];
   const selected=branch?[]:w.materialIds||[];
-  const ordered=[...suggested,...methods.filter(m=>!suggestedIds.has(m.id))];
+  const ordered=[...suggested,...needsPool.filter(m=>!suggestedIds.has(m.id))];
   const body=`<p class="hint">${branch?'保留原方向、发布记录与历史版本。新方向单独起稿。':'改变方向或依据后，下游旧稿会归档。'}${stage?' 调研建议「'+h(stage.decision)+'」 · '+h(stage.rationale):''}</p>
     <input type="hidden" name="round" value="${round}">
     ${round!=='1'?field('feedback','上轮实际观察和这次要验证的问题',s.feedback,'如点击多却没人下单，回查用户对收纳袋尺寸的顾虑',true,true):''}
@@ -94,7 +97,7 @@ function direction(w,action,fromSelection){
     ${field('proof','这款商品已核实的事实与证据',s.proof,'写明能拍到的动作、实测条件或规格出处。图片不能证明承重',false,true)}
     ${field('marketSignal','竞品阶段与渠道机会',s.marketSignal,'可观察的竞争、流量、成本和反例',false,true)}
     <div class="desk-grid">${field('metric','主要观察指标',s.metric,'如同渠道 72 小时商品点击率')}${select('decision','是否继续',{'待补证':'待补证','推进':'已核实，推进','暂缓/排除':'暂缓或排除'},s.decision||'待补证')}</div>
-    <details open><summary>🤖 AI 推荐方法卡（已结合本品痛点 + 历史视频反馈排序，最多 5 张）</summary>
+    <details open><summary>🤖 需求调研方法卡（${h(STAGE_GROUP_DESC.needs)} · 最多 5 张）</summary>
       <div style="display:flex;gap:8px;align-items:center;margin:8px 0">
         <input type="search" placeholder="搜索方法或编号" data-filter-method aria-label="搜索方法" style="flex:1;margin:0">
         <button type="button" class="btn small" data-pick-top3-methods>✨ 一键选 AI 推荐 Top 3</button>
@@ -170,27 +173,81 @@ function preflight(state,w,module){
    ${errors.length?listItems(errors):''}${warnings.length?`<details><summary>${warnings.length} 项拍摄提醒</summary>${listItems(warnings)}</details>`:''}</div>`;
 }
 
+function renderStageMethodSelector(state,w,module,r,statsMap,controls){
+  const isMainStage=Object.hasOwn(STAGE_METHOD_GROUPS,module);
+  if(!isMainStage){
+    const attached=(r?.method_ids||[]).map(id=>methods.find(m=>m.id===id)).filter(Boolean);
+    const refs=attached.length?attached:chooseMethods(w,module,state,5);
+    return `<details><summary>${attached.length?(r?.mode==='manual'?'原稿使用的方法':'本轮提供给 AI 的方法'):'🤖 AI 建议参考'} · ${refs.length} 张</summary>${refs.map(m=>methodCard(m,null,{stat:statsMap.get(m.id)})).join('')}<div class="desk-actions">${button('methods','全部方法')}${button('bank','素材与经验')}</div></details>`;
+  }
+  const allowed=STAGE_METHOD_GROUPS[module];
+  const s=w.strategy||{};
+  const suggested=recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,strictStage:true},5,statsMap);
+  const suggestedIds=new Set(suggested.map(m=>m.id));
+  const pickedIds=stagePickedMethods(w,module,state);
+  const attached=(r?.method_ids||[]).map(id=>methods.find(m=>m.id===id)).filter(m=>m&&allowed.includes(m.group));
+  const extras=[...new Set([...pickedIds,...attached.map(m=>m.id)])].filter(id=>!suggestedIds.has(id)).map(id=>methods.find(m=>m.id===id)).filter(Boolean);
+  const list=[...suggested,...extras];
+  const stageLabel=STAGE_LABELS[module]||module;
+  const groupDesc=STAGE_GROUP_DESC[module]||'';
+  const attachedIds=attached.map(m=>m.id);
+  const picksDiffer=attachedIds.length && (attachedIds.length!==pickedIds.length || attachedIds.some(id=>!pickedIds.includes(id)));
+  const summaryRight=attached.length
+    ?(picksDiffer
+      ?`本轮已用 ${attached.length} 张 · 下轮已选 ${pickedIds.length}/5 张`
+      :(r?.mode==='manual'?`原稿使用 ${attached.length} 张`:`本轮已提供给 AI · ${attached.length} 张`))
+    :`已选 ${pickedIds.length}/5 张（运行自动带入）`;
+  const panelKey=`${w.id}:${module}`;
+  const isOpen=stagePanelOpen.has(panelKey)?stagePanelOpen.get(panelKey):!r;
+  const cardsHtml=list.map(m=>{
+    const st=statsMap.get(m.id);
+    const checked=pickedIds.includes(m.id);
+    const aiTag=suggestedIds.has(m.id)?`<span class="badge ready" style="margin-left:4px;font-size:11px">✨ AI 推荐</span>`:'';
+    const statColor=st?.tone==='good'?'background:#e8f5ee;color:#1f5c3a;border:1px solid #b9dec8':st?.tone==='warn'?'background:#fdf2f2;color:#9b2c2c;border:1px solid #f5c6c6':'background:#f3f4f6;color:#4b5563';
+    const statTag=st?.badge?`<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:11px;font-weight:500;${statColor}">${h(st.badge)}</span>`:'';
+    return `<label class="method-row"><input type="checkbox" data-stage-method="${h(m.id)}" data-work-id="${h(w.id)}" data-stage="${h(module)}" ${checked?'checked':''} ${controls?'':'disabled'}><span><strong>${h(m.title)}</strong> <small>${h(m.id)}</small>${aiTag}${statTag}<br>${h(m.rule)}<small>${h(m.when)} · ${h(m.boundary)}</small></span></label>`;
+  }).join('');
+  return `<details class="desk-stage-methods" data-stage-panel="${h(panelKey)}" ${isOpen?'open':''}><summary>🤖 ${h(stageLabel)}方法卡（${h(groupDesc)}）· ${h(summaryRight)}</summary>
+    <div class="desk-stage-methods-bar" data-stage-methods-box="${h(module)}">
+      <div class="desk-actions" style="margin-top:6px;margin-bottom:4px;justify-content:space-between">
+        <small>默认勾选本阶段 AI 推荐 Top 3（最多选 5 张），切换即时保存并在运行时提供给 AI</small>
+        ${controls?button('stageTop3','✨ 一键选 AI 推荐 Top 3',w.id,false,`data-stage="${h(module)}"`):''}
+      </div>
+      <div class="method-pick">${cardsHtml}</div>
+      <div class="desk-actions">${button('methods','全部方法')}${button('bank','素材与经验')}</div>
+    </div></details>`;
+}
+
 export function renderDesk(state,w,module,r){
   const s=w.strategy||{},script=active(state,w,'script'),structured=script?.structured?.shots?.length;
   const siblings=state.works.filter(x=>x.id!==w.id&&(x.product_id||x.id)===(w.product_id||w.id));
   const statsMap=computeMethodStats(state);
-  const attached=r?.method_ids||[];
-  const refs=attached.length?attached.map(id=>methods.find(m=>m.id===id)).filter(Boolean):chooseMethods(w,module,state);
   const rev=r?.structured;
   const controls=!['queued','running'].includes(w.status);
-  const focus=['needs','script','production','review'].includes(module);
+  const isDownstream=['script','production','review'].includes(module);
+  const directionParts=[tiers[s.tier],s.pain,s.scene].filter(Boolean);
+  const topBlock=module==='needs'
+    ?(s.pain?`<div class="desk-line"><strong>${h(s.pain)}</strong><small>第 ${h(s.round||1)} 轮 · ${h(s.decision||'待确认')}</small></div>
+      <p>${h([tiers[s.tier],s.scene,s.priority].filter(Boolean).join(' · '))}</p>
+      ${siblings.length?`<div class="desk-actions">${siblings.map(x=>button('open',x.strategy?.pain||x.title,x.id)).join('')}</div>`:''}
+      ${controls?`<div class="desk-actions">
+        ${button('plan','修改方向',w.id)}
+        ${w.research_approved&&w.module==='needs'&&checks(state,w,'needs').can_advance?button('generate','按此方向写脚本',w.id,true):''}
+        ${button('branch','另开购买动机',w.id)}
+      </div>`:''}`:(siblings.length?`<div class="desk-actions">${siblings.map(x=>button('open',x.strategy?.pain||x.title,x.id)).join('')}</div>`:''))
+    :isDownstream
+    ?`<div class="desk-direction-bar">
+      <span>${directionParts.length?`当前方向：${h(directionParts.join(' · '))}`:'尚未在「需求调研」确认方向'}</span>
+      <button type="button" class="small-link" data-step-stage="needs" data-work-id="${h(w.id)}">${directionParts.length?'回第 1 步修改':'去第 1 步确认'}</button>
+    </div>
+    ${controls?`<div class="desk-actions">
+      ${structured&&module==='script'?button('edit','修改分镜',w.id,!checks(state,w,'script').can_advance)+button('hook','只换首句',w.id):''}
+      ${script&&module==='review'?button('snapshot','记录发布数据',script.id,!r&&!matched(state,w,script).length)+button('feedback','按版本复盘',w.id,!r&&!!matched(state,w,script).length):''}
+      ${script&&module==='production'?button('snapshot','记录发布数据',script.id):''}
+    </div>`:''}`
+    :'';
   return `<section class="panel desk overview">
-    ${focus?`<div class="desk-line"><strong>${s.pain?h(s.pain):module==='needs'?'购买方向':'尚未设定购买方向'}</strong><small>第 ${h(s.round||1)} 轮 · ${h(s.decision||'待确认')}</small></div>
-     ${s.pain?`<p>${h([tiers[s.tier],s.scene,s.priority].filter(Boolean).join(' · '))}</p>`:''}
-     ${siblings.length?`<div class="desk-actions">${siblings.map(x=>button('open',x.strategy?.pain||x.title,x.id)).join('')}</div>`:''}
-     ${controls?`<div class="desk-actions">
-       ${module==='needs'||!s.pain?button('plan',s.pain?'修改方向':'手动填写方向',w.id):''}
-       ${module==='needs'&&w.research_approved&&w.module==='needs'&&checks(state,w,'needs').can_advance?button('generate','按此方向写脚本',w.id,true):''}
-       ${s.pain&&module!=='needs'?`<details class="direction-actions"><summary>调整方向</summary><div>${button('plan','修改方向',w.id)}${button('branch','另开购买动机',w.id)}</div></details>`:s.pain?button('branch','另开购买动机',w.id):''}
-       ${structured&&module==='script'?button('edit','修改分镜',w.id,!checks(state,w,'script').can_advance)+button('hook','只换首句',w.id):''}
-       ${script&&module==='review'?button('snapshot','记录发布数据',script.id,!r&&!matched(state,w,script).length)+button('feedback','按版本复盘',w.id,!r&&!!matched(state,w,script).length):''}
-       ${script&&module==='production'?button('snapshot','记录发布数据',script.id):''}
-     </div>`:''}`:''}
+    ${topBlock}
     ${r?.inherited_from?'<p class="hint">沿用了同一商品的调研资料。当前方向与证据单独确认。</p>':''}
     ${r?.grounding_warning?`<p class="desk-error">${h(r.grounding_warning)}</p>`:''}
     ${r?.structured&&['script','production'].includes(module)?preflight(state,w,module):''}
@@ -198,13 +255,39 @@ export function renderDesk(state,w,module,r){
     ${module==='review'&&rev?.next_action?`<p>建议下一步 · ${h(({research:'回查需求',script:'修改脚本',pause:'暂停并补证'})[rev.next_action]||'核对依据')}</p>`:''}
     ${module==='review'&&rev?`<div class="desk-actions">${button('research','第 2 轮 · 回查需求',w.id)}${button('expand','第 3 轮 · 扩人群',w.id)}${rev.lesson?.text&&r.strategy?.reviewEvidence?.footage?button('lesson','记为待复测',w.id):''}</div>${rev.lesson?.text?`<p>待验证的做法 · ${h(rev.lesson.text)}</p>`:''}`:''}
     ${module==='breakdown'&&Array.isArray(rev?.components)?rev.components.map((x,i)=>`<div class="method-row"><span><strong>${h(kinds[x.kind])} · ${h(x.title)}</strong><br>${h(x.text)}</span>${button('component','收藏',w.id,false,'data-index="'+i+'"')}</div>`).join(''):''}
-    <details><summary>${attached.length?(r?.mode==='manual'?'原稿使用的方法':'本轮提供给 AI 的方法'):'🤖 AI 建议参考'} · ${refs.length} 张</summary>${refs.map(m=>methodCard(m,null,{stat:statsMap.get(m.id)})).join('')}<div class="desk-actions">${button('methods','全部方法')}${button('bank','素材与经验')}</div></details>
+    ${renderStageMethodSelector(state,w,module,r,statsMap,controls)}
   </section>`;
 }
 export function initDesk(context){
   ctx=context;
+  document.addEventListener('toggle',e=>{
+    const det=e.target;
+    if(det?.matches?.('details[data-stage-panel]'))stagePanelOpen.set(det.dataset.stagePanel,det.open);
+  },true);
   document.addEventListener('change',async e=>{
     const input=e.target;
+    if(input.matches('input[data-stage-method]')){
+      const wid=input.dataset.workId, stage=input.dataset.stage;
+      const box=input.closest('[data-stage-methods-box]');
+      if(!wid||!stage||!box)return;
+      const checked=[...box.querySelectorAll('input[data-stage-method]:checked')].map(cb=>cb.dataset.stageMethod);
+      if(checked.length===0){
+        input.checked=true;
+        ctx.toast('每个阶段至少保留 1 张方法卡（可先勾选其他方法卡再取消）');
+        return;
+      }
+      if(checked.length>5){
+        input.checked=false;
+        ctx.toast('每个阶段最多同时选用 5 张方法卡');
+        return;
+      }
+      stagePanelOpen.set(`${wid}:${stage}`,true);
+      try{
+        await ctx.api('/desk','POST',{action:'stageMethods',id:wid,stage,methodIds:checked});
+        await ctx.refresh();
+      }catch(error){ctx.toast(error.message);await ctx.refresh();}
+      return;
+    }
     const id=input.dataset.compareWork;
     if(!id)return;
     const inDialog=!!input.closest('dialog');
@@ -228,6 +311,14 @@ export function initDesk(context){
       if(a==='collect'||a==='component'||a==='lesson')return collection(w,index,a==='lesson');
       if(a==='feedback')return feedback(w);
       if(a==='edit'||a==='hook')return revise(w,a==='hook');
+      if(a==='stageTop3'&&w){
+        const stage=b.dataset.stage||w.module;
+        stagePanelOpen.set(`${w.id}:${stage}`,true);
+        const top3=recommendMethods({title:w.title,brief:w.brief,module:stage,tier:w.strategy?.tier,pain:w.strategy?.pain,scene:w.strategy?.scene,strictStage:true},3,computeMethodStats(ctx.getState())).map(m=>m.id);
+        await ctx.api('/desk','POST',{action:'stageMethods',id:w.id,stage,methodIds:top3});
+        ctx.toast(`已一键选用「${STAGE_LABELS[stage]||stage}」AI 推荐 Top 3 方法卡`);
+        return await ctx.refresh();
+      }
       if(a==='generate'){
         b.disabled=true;
         await ctx.api('/works/'+id+'/advance-and-run','POST',{target_module:'script'});

@@ -17,6 +17,8 @@
 .desk .method-row:has(input:checked){background:#eff7f0}
 .desk-line,.desk-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .desk-line{justify-content:space-between;font-size:16px}
+.desk-direction-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:#3d5447;padding:2px 0 4px}
+.desk-stage-methods:first-child{border-top:none;margin-top:0;padding-top:0}
 .desk-actions{margin-top:10px}
 .desk-actions button,.desk .btn{white-space:normal;height:auto;max-width:100%;line-height:1.5;padding:7px 12px}
 .desk-check{margin-top:14px;padding:12px 14px;border-radius:9px;background:#eef6ee;color:#214933;font-size:13px}

@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  methods, STAGE_METHOD_GROUPS, recommendMethods, computeMethodStats, collectWorkStageMethods, stageOfMethod
+} from '../public/methods.js';
+import { chooseMethods, stagePickedMethods, prepare, updateDesk } from '../public/flow.js';
+import { renderDesk } from '../public/desk.js';
+
+test('四阶段方法库严格隔离：推荐和手选过滤均不跨阶段串台', () => {
+  const needsCard = methods.find(m => m.group === '02').id;
+  const scriptCard = methods.find(m => m.group === '04').id;
+  const prodCard = methods.find(m => m.group === '05').id;
+  const reviewCard = methods.find(m => m.group === '07').id;
+
+  for (const [stage, allowed] of Object.entries(STAGE_METHOD_GROUPS)) {
+    const picked = recommendMethods({
+      module: stage,
+      title: '折叠宠物碗',
+      brief: '户外遛狗便携折叠碗',
+      pain: '普通碗占空间',
+      scene: '公园遛狗',
+      ids: [needsCard, scriptCard, prodCard, reviewCard],
+      strictStage: true
+    }, 5);
+    assert.equal(picked.length, 5);
+    for (const m of picked) {
+      assert.ok(allowed.includes(m.group), `${stage} 不应包含 ${m.id}(group ${m.group})`);
+    }
+  }
+});
+
+test('每个阶段运行前均有默认 Top 3 且支持独立持久化、禁止跨阶段与超限', () => {
+  const w = {
+    id: 'w-1', title: '折叠宠物碗', brief: '遛狗便携', module: 'needs',
+    status: 'draft', revision: 0, strategy: {}
+  };
+  const state = { works: [w], results: [], snapshots: [], assets: [], method_feedback: [] };
+
+  // 默认每个阶段都自动产出 3 张本阶段方法卡，永不 0 张
+  for (const stage of ['needs', 'script', 'production', 'review']) {
+    const picked = stagePickedMethods(w, stage, state);
+    assert.equal(picked.length, 3);
+    for (const id of picked) {
+      assert.equal(stageOfMethod(id), stage);
+    }
+  }
+
+  // 独立持久化 script 与 production 阶段方法卡
+  const scriptCards = methods.filter(m => STAGE_METHOD_GROUPS.script.includes(m.group)).slice(0, 4).map(m => m.id);
+  const prodCards = methods.filter(m => STAGE_METHOD_GROUPS.production.includes(m.group)).slice(0, 2).map(m => m.id);
+  const needsCard = methods.find(m => STAGE_METHOD_GROUPS.needs.includes(m.group)).id;
+
+  updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'script', methodIds: scriptCards });
+  updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'production', methodIds: prodCards });
+
+  assert.deepEqual(stagePickedMethods(w, 'script', state), scriptCards);
+  assert.deepEqual(stagePickedMethods(w, 'production', state), prodCards);
+
+  // prepare() 带入本阶段所选方法卡并标记 strictStage
+  w.module = 'script';
+  const prepScript = prepare(state, w);
+  assert.deepEqual(prepScript.work.strategy.methodIds, scriptCards);
+  assert.equal(prepScript.work.strategy.strictStage, true);
+
+  w.module = 'production';
+  const prepProd = prepare(state, w);
+  assert.deepEqual(prepProd.work.strategy.methodIds, prodCards);
+  assert.equal(prepProd.work.strategy.strictStage, true);
+
+  // 拒绝空列表、跨阶段卡片与超过 5 张
+  assert.throws(() => updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'script', methodIds: [] }), /至少保留 1 张/);
+  assert.throws(() => updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'script', methodIds: [needsCard] }), /不属于当前阶段/);
+  const sixScript = methods.filter(m => STAGE_METHOD_GROUPS.script.includes(m.group)).slice(0, 6).map(m => m.id);
+  assert.throws(() => updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'script', methodIds: sixScript }), /最多选择 5 张/);
+});
+
+test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点击/订单归需求，demo 快照不参与', () => {
+  const needsId = methods.find(m => m.group === '01').id;
+  const scriptId = methods.find(m => m.group === '04').id;
+  const prodId = methods.find(m => m.group === '05').id;
+  const reviewId = methods.find(m => m.group === '07').id;
+
+  const w = { id: 'w-2', title: '折叠椅', strategy: { stageMethods: { needs: [needsId], script: [scriptId], production: [prodId], review: [reviewId] } } };
+  const results = [
+    { id: 'r-needs', workId: 'w-2', module: 'needs', method_ids: [needsId] },
+    { id: 'r-script', workId: 'w-2', module: 'script', method_ids: [scriptId] },
+    { id: 'r-prod', workId: 'w-2', module: 'production', script_id: 'r-script', method_ids: [prodId] },
+    { id: 'r-rev', workId: 'w-2', module: 'review', script_id: 'r-script', method_ids: [reviewId] }
+  ];
+
+  // 场景 A：只有 3s 留存高（42%），无完播、无点击/订单 -> 仅脚本提权，需求/制作不受影响
+  const stateA = {
+    works: [w], results,
+    snapshots: [
+      { id: 's-real', demo: false, work_id: 'w-2', result_id: 'r-script', retention_3s: 42 },
+      { id: 's-demo', demo: true, work_id: 'w-2', result_id: 'r-script', retention_3s: 5, completion_rate: 2, orders: 0, views: 5000 }
+    ],
+    method_feedback: []
+  };
+  const statsA = computeMethodStats(stateA);
+  assert.ok(statsA.get(scriptId).delta > 0);
+  assert.equal(statsA.get(scriptId).avgRetention3s, 42);
+  assert.equal(statsA.get(prodId).delta, 0);
+  assert.equal(statsA.get(needsId).delta, 0);
+
+  // 场景 B：完播高（30%）且订单 3、点击 50/1000 -> 制作提权、需求提权、脚本也受益、复盘展示订单徽章
+  const stateB = {
+    works: [w], results,
+    snapshots: [{ id: 's-real-2', demo: false, work_id: 'w-2', result_id: 'r-script', views: 1000, completion_rate: 30, product_clicks: 50, orders: 3 }],
+    method_feedback: []
+  };
+  const statsB = computeMethodStats(stateB);
+  assert.ok(statsB.get(prodId).delta > 0);
+  assert.equal(statsB.get(prodId).avgCompletion, 30);
+  assert.ok(statsB.get(needsId).delta > 0);
+  assert.equal(statsB.get(needsId).ordersSum, 3);
+  assert.ok(statsB.get(scriptId).delta > 0);
+  assert.match(statsB.get(reviewId).badge, /订单 3/);
+
+  // 场景 C：人工反馈 👍/👎 立即影响对应阶段权重
+  const stateC = {
+    works: [w], results, snapshots: [],
+    method_feedback: [
+      { method_id: reviewId, verdict: 'up', work_id: 'w-2', video_id: 'v1' },
+      { method_id: prodId, verdict: 'down', work_id: 'w-2', video_id: 'v1' }
+    ]
+  };
+  const statsC = computeMethodStats(stateC);
+  assert.ok(statsC.get(reviewId).delta > 0);
+  assert.ok(statsC.get(prodId).delta < 0);
+
+  // collectWorkStageMethods 正确按 4 阶段分组，且不被后续预选或未运行阶段污染
+  const grouped = collectWorkStageMethods(stateB, w, results[1]);
+  assert.deepEqual(grouped, { needs: [needsId], script: [scriptId], production: [prodId], review: [reviewId] });
+
+  const scriptId2 = methods.find(m => m.group === '03' && m.id !== scriptId).id;
+  const prodId2 = methods.find(m => m.group === '05' && m.id !== prodId).id;
+  const wPolluted = {
+    id: 'w-pollute', title: '防污染测试',
+    strategy: { stageMethods: { script: [scriptId2], production: [prodId2] } }
+  };
+  const statePolluted = {
+    works: [wPolluted],
+    results: [
+      { id: 'r-n', workId: 'w-pollute', module: 'needs', method_ids: [needsId] },
+      { id: 'r-s-v1', workId: 'w-pollute', module: 'script', method_ids: [scriptId] }
+    ],
+    snapshots: [{ id: 's-v1', demo: false, work_id: 'w-pollute', result_id: 'r-s-v1', retention_3s: 45, completion_rate: 35 }],
+    method_feedback: []
+  };
+  const groupedClean = collectWorkStageMethods(statePolluted, wPolluted, statePolluted.results[1]);
+  assert.deepEqual(groupedClean, { needs: [needsId], script: [scriptId], production: [], review: [] });
+  const statsClean = computeMethodStats(statePolluted);
+  assert.ok(statsClean.get(scriptId).delta > 0);
+  assert.equal(statsClean.get(scriptId2), undefined);
+  assert.equal(statsClean.get(prodId2), undefined);
+});
+
+test('盲评分在缺少播放/转化指标时作为次级信号生效', () => {
+  const prodId = methods.find(m => m.group === '05').id;
+  const w = { id: 'w-3', title: '桌垫', strategy: { stageMethods: { production: [prodId] } } };
+  const state = {
+    works: [w],
+    results: [{ id: 'r-s', workId: 'w-3', module: 'script' }, { id: 'r-p', workId: 'w-3', module: 'production', script_id: 'r-s', method_ids: [prodId] }],
+    snapshots: [{ id: 's-b', demo: false, work_id: 'w-3', result_id: 'r-s', blind_score_v0: 86 }],
+    method_feedback: []
+  };
+  const stats = computeMethodStats(state);
+  assert.ok(stats.get(prodId).delta > 0);
+  assert.equal(stats.get(prodId).avgScore, 86);
+});
+
+test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三阶段仅留一行只读摘要，且每阶段均有专属方法卡', () => {
+  const wEmpty = { id: 'w-ui-1', title: '折叠宠物碗', brief: '遛狗便携', module: 'needs', status: 'ready', revision: 1, strategy: {} };
+  const state = { works: [wEmpty], results: [], snapshots: [], assets: [], method_feedback: [] };
+
+  // 1) needs 未定方向时：不出现「购买方向」和「手动填写方向」，出现展开的需求调研方法卡且默认勾选 3 张
+  const needsHtml = renderDesk(state, wEmpty, 'needs', null);
+  assert.doesNotMatch(needsHtml, /购买方向|手动填写方向/);
+  assert.match(needsHtml, /需求调研方法卡/);
+  assert.match(needsHtml, /01 经营判断 · 02 人群与选品/);
+  assert.doesNotMatch(needsHtml, /0 张/);
+  assert.equal((needsHtml.match(/checked/g) || []).length, 3);
+
+  // 2) script / production / review：无购买方向决策 UI，只有一行只读摘要 + 回第 1 步链接 + 各自专属方法卡
+  const wConfirmed = {
+    id: 'w-ui-2', title: '折叠宠物碗', brief: '遛狗便携', module: 'script', status: 'ready', revision: 2,
+    strategy: { tier: 'hesitant', pain: '普通碗占空间', scene: '公园遛狗', decision: '推进', round: '1' }
+  };
+  const state2 = { works: [wConfirmed], results: [], snapshots: [], assets: [], method_feedback: [] };
+
+  for (const [stage, expectedTitle, expectedGroups] of [
+    ['script', '脚本分镜方法卡', '03 创意与脚本 · 04 开场与留人'],
+    ['production', '制作准备方法卡', '05 布景与实拍'],
+    ['review', '发布复盘方法卡', '06 渠道与投放 · 07 效果复盘']
+  ]) {
+    const html = renderDesk(state2, wConfirmed, stage, null);
+    assert.doesNotMatch(html, /手动填写方向|调整方向|修改方向|另开购买动机/);
+    assert.match(html, /desk-direction-bar/);
+    assert.match(html, /当前方向：犹豫待解 · 普通碗占空间 · 公园遛狗/);
+    assert.match(html, /data-step-stage="needs"/);
+    assert.match(html, new RegExp(expectedTitle));
+    assert.match(html, new RegExp(expectedGroups));
+    assert.doesNotMatch(html, /0 张/);
+    assert.equal((html.match(/checked/g) || []).length, 3);
+    assert.match(html, new RegExp(`data-stage-panel="w-ui-2:${stage}"`));
+  }
+
+  // 3) 已有结果时修改本阶段预选方法卡，摘要同步提示「本轮已用 X 张 · 下轮已选 Y/5 张」
+  const sIds = methods.filter(m => STAGE_METHOD_GROUPS.script.includes(m.group)).slice(0, 4).map(m => m.id);
+  const wWithDiff = {
+    ...wConfirmed,
+    strategy: { ...wConfirmed.strategy, stageMethods: { script: sIds } }
+  };
+  const rScript = { id: 'r-sc-1', workId: wWithDiff.id, module: 'script', method_ids: sIds.slice(0, 2) };
+  const htmlDiff = renderDesk({ ...state2, works: [wWithDiff], results: [rScript] }, wWithDiff, 'script', rScript);
+  assert.match(htmlDiff, /本轮已用 2 张 · 下轮已选 4\/5 张/);
+});
