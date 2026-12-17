@@ -75,7 +75,9 @@ export function logScript(state,w,old,r,body){
     }
   });
   const hook=body.hook_line!=null;
-  record(state,w,'人工',(hook?body.adopted?'采用备选首句':'只换首句':'修改分镜')+' · '+version(old)+' → '+version(r),
+  const cta=!hook && body.cta_line!=null;
+  const label=hook?(body.adopted?'采用备选首句':'只换首句'):cta?(body.adopted?'采用备选结尾':'只换结尾'):'修改分镜';
+  record(state,w,'人工',label+' · '+version(old)+' → '+version(r),
     [...diff,line('待验证',body.reason),line('观察指标',body.metric),line('其他解释',body.alternative)],
     {result_id:r.id,parent_id:old.id,output_id:r.id,hypothesis:body.reason,metric:body.metric});
 }

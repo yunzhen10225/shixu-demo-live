@@ -7,6 +7,248 @@ export const tiers = {high_intent:'主动找品', hesitant:'犹豫待解', laten
 export const kinds = {voice:'情绪与原话',proof:'动作与证明',opening:'开头心理',staging:'置景与道具'};
 export const active = (state,w,module) => state.results.find(r => r.workId === w.id && r.module === module && !r.stale && !r.failed && !r.id.startsWith('res-err-'));
 const clean = v=>String(v??'').trim();
+const normLineKey = v=>clean(v).toLowerCase().replace(/\s+/g,' ');
+const normAiTier = v=>{
+  const s=clean(v).toLowerCase();
+  if(s==='manual')return 'manual';
+  if(['avoid','not_recommended','bad','warn'].includes(s)||/不推荐|避坑|避免/.test(s))return 'avoid';
+  if(['top','primary','best','priority'].includes(s)||/优先|强烈/.test(s))return 'top';
+  if(['rec','recommended','good'].includes(s)||/推荐/.test(s))return 'rec';
+  if(s==='neutral'||/备选/.test(s))return 'neutral';
+  return '';
+};
+const enWordCount = line=>{
+  const txt=clean(line);
+  if(!txt||/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(txt))return null;
+  return (txt.match(/\d+(?:[.,]\d+)*|[A-Za-z]+(?:['’][A-Za-z]+)*/g)||[]).length;
+};
+const shotWordBudget = (script,work)=>{
+  if(!Array.isArray(script?.shots)||!script.shots.length)return {firstSec:0,firstMaxWords:null,lastSec:0,lastMaxWords:null};
+  const checked=checkScript(script,{...(work?.creative_requirements||{}),proof:work?.strategy?.proof||'',focus:work?.strategy?.pain||''});
+  const limit=checked.limit;
+  const firstSec=checked.shots[0]?.seconds||0;
+  const lastSec=checked.shots.at(-1)?.seconds||0;
+  const firstMaxWords=limit&&firstSec>0?Math.floor(Math.min(3,firstSec)*limit/60+1e-7):null;
+  const lastMaxWords=limit&&lastSec>0?Math.floor(lastSec*limit/60+1e-7):null;
+  return {firstSec:Math.min(3,firstSec)||firstSec,firstMaxWords,lastSec,lastMaxWords};
+};
+export function rankScriptOpenings(script={},work={}){
+  const activeHook=clean(script?.hook_line)||clean(script?.shots?.[0]?.voiceover);
+  const activeKey=normLineKey(activeHook);
+  const isZh=/^zh/i.test(clean(script?.language));
+  const {firstSec,firstMaxWords}=shotWordBudget(script,work);
+  const seen=new Set();
+  const raw=[];
+  if(activeHook){
+    seen.add(activeKey);
+    raw.push({
+      key:'main',
+      source:'ai_main',
+      label:clean(script?.hook_label)||'本版主开头',
+      mechanism:clean(script?.hook_mechanism)||'主推开头',
+      line:activeHook,
+      line_zh:clean(script?.hook_line_zh)||clean(script?.shots?.[0]?.voiceover_zh),
+      target_shift:'',
+      ai_tier:normAiTier(script?.hook_tier)||'top',
+      reason:clean(script?.hook_reason),
+      isAdopted:true,
+      isFallback:Boolean(script?.hook_is_fallback),
+      order:0
+    });
+  }
+  const variants=Array.isArray(script?.hook_ab_variants)?script.hook_ab_variants:[];
+  let aiVariantCount=0;
+  let storedFallbackCount=0;
+  variants.forEach((v,idx)=>{
+    const line=clean(v?.hook_line);
+    const k=normLineKey(line);
+    if(!line||seen.has(k))return;
+    seen.add(k);
+    const isFallback=Boolean(v?.is_fallback);
+    if(isFallback)storedFallbackCount++; else aiVariantCount++;
+    raw.push({
+      key:`var-${idx}`,
+      variantIndex:idx,
+      source:isFallback?'fallback':'ai_variant',
+      label:clean(v?.label)||`备选开头 ${String.fromCharCode(65+idx)}`,
+      mechanism:clean(v?.mechanism)||'A/B 单变量开头',
+      line,
+      line_zh:clean(v?.hook_line_zh),
+      target_shift:clean(v?.target_shift),
+      ai_tier:normAiTier(v?.recommend_tier||v?.tier),
+      reason:clean(v?.reason),
+      isAdopted:k===activeKey,
+      isFallback,
+      order:raw.length
+    });
+  });
+  if(aiVariantCount===0&&storedFallbackCount===0&&activeHook){
+    const fallbacks=isZh?[
+      {label:'视觉悬念开场',mechanism:'结果悬念',line:'先看这一步的变化。',line_zh:'先看这一步的变化。',target_shift:'用动作结果制造停滑悬念',ai_tier:'rec',reason:'短句直指画面变化，前 3 秒停滑更直接'},
+      {label:'痛点直问开场',mechanism:'处境提问',line:'你是不是也常遇到这麻烦？',line_zh:'你是不是也常遇到这麻烦？',target_shift:'用共鸣提问切入真实使用处境',ai_tier:'neutral',reason:'共鸣提问切入，自然承接首镜痛点画面'},
+      {label:'常规介绍对照',mechanism:'常规开场',line:'大家好今天给大家介绍一款好物。',line_zh:'大家好今天给大家介绍一款好物。',target_shift:'常规介绍口吻（对照项）',ai_tier:'avoid',reason:'偏常规介绍或广告感开场，前 3 秒冷启动易滑走（对照项，仍可自选）'}
+    ]:[
+      {label:'视觉悬念开场',mechanism:'结果悬念',line:'Watch what happens next.',line_zh:'看接下来发生了什么。',target_shift:'用视觉动作制造停滑悬念',ai_tier:'rec',reason:'4 词极简悬念钩子，直接把注意力引向首镜实拍动作'},
+      {label:'痛点直问开场',mechanism:'处境提问',line:'Still dealing with this?',line_zh:'还在被这个问题折腾吗？',target_shift:'用共鸣提问切入真实困扰处境',ai_tier:'neutral',reason:'4 词共鸣提问，自然带出首镜痛点画面'},
+      {label:'常规介绍对照',mechanism:'常规开场',line:'Hi guys check out this item.',line_zh:'大家好来看看这个好物。',target_shift:'常规介绍口吻（对照项）',ai_tier:'avoid',reason:'偏常规介绍或广告感开场，前 3 秒冷启动易滑走（对照项，仍可自选）'}
+    ];
+    fallbacks.forEach((fb,idx)=>{
+      const k=normLineKey(fb.line);
+      if(seen.has(k))return;
+      seen.add(k);
+      raw.push({key:`hfb-${idx}`,source:'fallback',...fb,isAdopted:false,isFallback:true,order:raw.length});
+    });
+  }
+  const audTier=clean(work?.strategy?.tier||work?.user_choices?.tier_key);
+  const scored=raw.map(item=>{
+    let score=item.ai_tier==='top'?8:item.ai_tier==='rec'?5:(item.ai_tier==='neutral'||item.ai_tier==='manual')?2:item.ai_tier==='avoid'?-8:(item.order===0?6:item.order===1?4:item.order===2?2:0);
+    const words=enWordCount(item.line);
+    const weakOpener=/^(?:hi|hey|hello)\s+(?:guys|everyone)|check out this|today i want to|in this video|大家好|今天给大家介绍|给大家推荐/i.test(item.line);
+    const overBudget=words!=null&&firstMaxWords!=null&&words>firstMaxWords;
+    if(weakOpener){
+      score-=10;
+    }else if(overBudget){
+      score-=7;
+    }else if(words!=null){
+      if(words<=7)score+=2.5;
+      else if(words<=9)score+=0.5;
+      else if(words>=11)score-=3.5;
+    }
+    const hay=`${item.mechanism} ${item.target_shift} ${item.line} ${item.line_zh}`;
+    let tierHit=false;
+    if(!weakOpener&&!overBudget){
+      if(audTier==='hesitant'&&/顾虑|怀疑|质疑|反常识|对比|实测|真的|怕|worth|really|actually|still|\?/i.test(hay)){score+=2;tierHit=true;}
+      else if(audTier==='high_intent'&&/对比|痛点|直给|改善|教程|省事|省空间|compare|stop|fit|better|space/i.test(hay)){score+=2;tierHit=true;}
+      else if(audTier==='latent'&&/悬念|场景|情景|反转|麻烦|ever|hate|tired|pain/i.test(hay)){score+=2;tierHit=true;}
+    }
+    let reason=item.reason;
+    if(!reason){
+      if(weakOpener||item.ai_tier==='avoid'){
+        reason='偏常规介绍或广告感开场，前 3 秒冷启动易滑走';
+      }else{
+        const parts=[
+          words!=null&&words<=7&&!overBudget?`3 秒内精炼（${words} 词）`:words!=null&&words>=11&&!overBudget?`词数偏长（${words} 词，易超 3 秒）`:'',
+          tierHit&&tiers[audTier]?`贴合「${tiers[audTier]}」人群`:'',
+          item.target_shift||(item.ai_tier==='manual'?'人工自定义开头，可结合首镜画面试读验证':item.order===0?'紧扣当前购买动机直给画面冲突，停滑更稳':'同一动机换角度表达，适合做 3s 留存对照')
+        ].filter(Boolean);
+        reason=parts.join(' · ');
+      }
+    }
+    if(overBudget){
+      const budgetNote=`超出首镜 ${firstSec}s 语速上限（${words}/${firstMaxWords} 词），采用后需精简字数或加长首镜`;
+      reason=reason?`${budgetNote} · ${reason}`:budgetNote;
+    }
+    return {...item,words,overBudget,weakOpener,score:Math.round(score*10)/10,reason};
+  }).sort((a,b)=>b.score-a.score||a.order-b.order);
+  return scored.map((item,idx,arr)=>{
+    const isAvoid=item.ai_tier==='avoid'||item.weakOpener||item.score<=-2||(arr.length>=4&&idx===arr.length-1&&item.score<=2);
+    const tier=isAvoid?'avoid':idx===0?'top':(idx===1&&item.score>=3)?'rec':'neutral';
+    const badge=tier==='top'?'🔥 优先推荐':tier==='rec'?'✨ 推荐备选':tier==='avoid'?'⚠️ 暂不推荐':'普通备选';
+    return {...item,rank:idx+1,tier,badge};
+  });
+}
+export function rankScriptEndings(script={},work={}){
+  const activeCta=clean(script?.cta_line)||clean(script?.shots?.at(-1)?.voiceover);
+  const activeKey=normLineKey(activeCta);
+  const isZh=/^zh/i.test(clean(script?.language));
+  const {lastSec,lastMaxWords}=shotWordBudget(script,work);
+  const seen=new Set();
+  const raw=[];
+  if(activeCta){
+    seen.add(activeKey);
+    raw.push({
+      key:'main',
+      source:'ai_main',
+      label:clean(script?.cta_label)||'本版主结尾',
+      mechanism:clean(script?.cta_mechanism)||'主推收口',
+      line:activeCta,
+      line_zh:clean(script?.cta_line_zh)||clean(script?.shots?.at(-1)?.voiceover_zh),
+      target_shift:'',
+      ai_tier:normAiTier(script?.cta_tier)||'top',
+      reason:clean(script?.cta_reason),
+      isAdopted:true,
+      isFallback:Boolean(script?.cta_is_fallback),
+      order:0
+    });
+  }
+  const variants=Array.isArray(script?.cta_ab_variants)?script.cta_ab_variants:[];
+  let aiVariantCount=0;
+  let storedFallbackCount=0;
+  variants.forEach((v,idx)=>{
+    const line=clean(v?.cta_line);
+    const k=normLineKey(line);
+    if(!line||seen.has(k))return;
+    seen.add(k);
+    const isFallback=Boolean(v?.is_fallback);
+    if(isFallback)storedFallbackCount++; else aiVariantCount++;
+    raw.push({
+      key:`cta-${idx}`,
+      variantIndex:idx,
+      source:isFallback?'fallback':'ai_variant',
+      label:clean(v?.label)||`备选结尾 ${String.fromCharCode(65+idx)}`,
+      mechanism:clean(v?.mechanism)||'A/B 单变量结尾',
+      line,
+      line_zh:clean(v?.cta_line_zh),
+      target_shift:clean(v?.target_shift),
+      ai_tier:normAiTier(v?.recommend_tier||v?.tier),
+      reason:clean(v?.reason),
+      isAdopted:k===activeKey,
+      isFallback,
+      order:raw.length
+    });
+  });
+  if(aiVariantCount===0&&storedFallbackCount===0&&activeCta){
+    const fallbacks=isZh?[
+      {label:'轻动作引导',mechanism:'低门槛动作引导',line:'点下方链接看看实物细节。',line_zh:'点下方链接看看实物细节。',target_shift:'降低下单门槛，先带进商品详情看细节',ai_tier:'rec',reason:'低门槛看细节引导，承接前文实拍证据，点击阻力更小'},
+      {label:'顾虑核对收口',mechanism:'核实规格引导',line:'点下方链接核对完整规格和用法。',line_zh:'点下方链接核对完整规格和用法。',target_shift:'把注意力引向核对尺寸与用法，适合犹豫型买家',ai_tier:'neutral',reason:'用核对规格承接实拍证明，帮助犹豫人群迈出下一步'},
+      {label:'硬广催单对照',mechanism:'强促单口吻',line:'现在立刻下单买它！',line_zh:'现在立刻下单买它！',target_shift:'强促单催买口吻（对照项）',ai_tier:'avoid',reason:'硬广催单感偏重，冷启动易引发反感跳出（对照项，仍可自选）'}
+    ]:[
+      {label:'轻动作引导',mechanism:'低门槛动作引导',line:'Check the details below.',line_zh:'点下方查看实物细节。',target_shift:'降低下单门槛，先带进商品卡看细节',ai_tier:'rec',reason:'低门槛看细节引导（4 词），承接前文实拍证据，点击阻力更小'},
+      {label:'顾虑核对收口',mechanism:'核实规格引导',line:'See full specs linked below.',line_zh:'点下方链接核对完整规格。',target_shift:'适合犹豫型买家核对尺寸与细节',ai_tier:'neutral',reason:'用核对规格承接实拍证明（5 词），帮助犹豫人群进一步确认'},
+      {label:'硬广催单对照',mechanism:'强促单口吻',line:'Buy this right now!',line_zh:'现在立刻下单买它！',target_shift:'强促单口吻（对照项）',ai_tier:'avoid',reason:'硬广催单感偏重，冷启动易引发反感跳出（对照项，仍可自选）'}
+    ];
+    fallbacks.forEach((fb,idx)=>{
+      const k=normLineKey(fb.line);
+      if(seen.has(k))return;
+      seen.add(k);
+      raw.push({key:`fb-${idx}`,source:'fallback',...fb,isAdopted:false,isFallback:true,order:raw.length});
+    });
+  }
+  const scored=raw.map(item=>{
+    let score=item.ai_tier==='top'?8:item.ai_tier==='rec'?5:(item.ai_tier==='neutral'||item.ai_tier==='manual')?2:item.ai_tier==='avoid'?-8:(item.order===0?6:item.order===1?4:item.order===2?2:0);
+    const words=enWordCount(item.line);
+    const hardSell=/buy (?:it |this )?right now|order right now|hurry up|don'?t wait|立刻下单|赶紧抢|错过后悔|马上买/i.test(item.line);
+    const overBudget=words!=null&&lastMaxWords!=null&&words>lastMaxWords;
+    if(hardSell){
+      score-=10;
+    }else if(overBudget){
+      score-=7;
+    }else if(words!=null){
+      if(words<=8)score+=1.5;
+      else if(words>=14)score-=2.5;
+    }
+    const lowFriction=/check|details|link|specs|see|try|点下方|查看|核对|了解|看看/i.test(`${item.line} ${item.line_zh}`);
+    if(lowFriction&&!hardSell&&!overBudget)score+=1.5;
+    let reason=item.reason;
+    if(!reason){
+      if(hardSell||item.ai_tier==='avoid')reason='硬广催单感偏重，冷启动易引发反感跳出';
+      else if(item.ai_tier==='manual')reason='人工自定义结尾，可结合末镜时长试读验证';
+      else if(item.order===0)reason='自然承接前文可见结果，低阻力引导点击核查';
+      else reason=item.target_shift||'同场景换一种收口语气，可按转化目标自选';
+    }
+    if(overBudget){
+      const budgetNote=`超出末镜 ${lastSec}s 语速上限（${words}/${lastMaxWords} 词），采用后需精简字数或加长末镜`;
+      reason=reason?`${budgetNote} · ${reason}`:budgetNote;
+    }
+    return {...item,words,overBudget,hardSell,score:Math.round(score*10)/10,reason};
+  }).sort((a,b)=>b.score-a.score||a.order-b.order);
+  return scored.map((item,idx,arr)=>{
+    const isAvoid=item.ai_tier==='avoid'||item.hardSell||item.score<=-2||(arr.length>=4&&idx===arr.length-1&&item.score<=2);
+    const tier=isAvoid?'avoid':idx===0?'top':(idx===1&&item.score>=3)?'rec':'neutral';
+    const badge=tier==='top'?'🔥 优先推荐':tier==='rec'?'✨ 推荐备选':tier==='avoid'?'⚠️ 暂不推荐':'普通备选';
+    return {...item,rank:idx+1,tier,badge};
+  });
+}
 const uid = type => type+'-'+crypto.randomUUID();
 const now = ()=>new Date().toISOString();
 const requireValue = (ok,msg)=>{if(!ok)throw new Error(msg);};
@@ -231,16 +473,115 @@ export function editScript(state,w,body) {
   requireValue(old?.structured?.shots?.length && old.id===body.result_id,'请从当前有效版本修改脚本。');
   const sc=structuredClone(old.structured);
   const isHook=body.hook_line!=null;
+  const isCta=!isHook && body.cta_line!=null;
   if(isHook){
     const hook=clean(body.hook_line);
-    requireValue(hook && hook!==clean(sc.hook_line),'请选择另一个开头。');
-    requireValue(clean(sc.shots[0].voiceover)===clean(sc.hook_line) && clean(sc.hook_line),'请先把首镜口播和开头统一。');
-    const base=sc.hook_line;
+    const base=clean(sc.hook_line);
+    requireValue(hook && normLineKey(hook)!==normLineKey(base),'请选择另一个开头。');
+    requireValue(clean(sc.shots[0].voiceover)===base && base,'请先把首镜口播和开头统一。');
+    const oldHookZh=clean(sc.hook_line_zh)||clean(sc.shots[0]?.voiceover_zh);
+    const extraHookFallbacks=Array.isArray(body.fallback_hook_variants)?body.fallback_hook_variants:[];
+    const hookPool=[...(Array.isArray(sc.hook_ab_variants)?sc.hook_ab_variants:[]),...extraHookFallbacks];
+    const pickedVar=hookPool.find(v=>normLineKey(v?.hook_line)===normLineKey(hook));
+    const prevEntry={
+      label:clean(sc.hook_label)||'原主开头',
+      mechanism:clean(sc.hook_mechanism)||'原版主开头',
+      hook_line:base,
+      ...(oldHookZh?{hook_line_zh:oldHookZh}:{}),
+      ...(clean(sc.hook_reason)?{reason:clean(sc.hook_reason)}:{}),
+      ...(sc.hook_is_fallback?{is_fallback:true}:{}),
+      recommend_tier:normAiTier(sc.hook_tier)||'top'
+    };
     sc.shots[0].voiceover=hook;
-    sc.hook_ab_variants=[{label:'上一版',hook_line:base},...(sc.hook_ab_variants||[]).filter(v=>![hook,base].includes(v.hook_line))].slice(0,4);
+    const nextZh=clean(body.hook_line_zh)||clean(pickedVar?.hook_line_zh);
+    if(nextZh){sc.hook_line_zh=nextZh;sc.shots[0].voiceover_zh=nextZh;}
+    else{delete sc.hook_line_zh;delete sc.shots[0].voiceover_zh;}
+    const isCustomHook=!pickedVar&&!body.adopted&&!clean(body.recommend_tier);
+    sc.hook_label=clean(body.hook_label)||clean(pickedVar?.label)||(isCustomHook?'自定义开头':'');
+    sc.hook_mechanism=clean(body.hook_mechanism)||clean(pickedVar?.mechanism)||(isCustomHook?'人工定制':'');
+    sc.hook_reason=clean(body.hook_reason)||clean(pickedVar?.reason)||'';
+    sc.hook_tier=normAiTier(body.recommend_tier||pickedVar?.recommend_tier)||(isCustomHook?'manual':'');
+    if(body.is_fallback||pickedVar?.is_fallback)sc.hook_is_fallback=true; else delete sc.hook_is_fallback;
+    const seenH=new Set([normLineKey(hook),normLineKey(base)]);
+    const restH=[];
+    for(const v of hookPool){
+      const k=normLineKey(v?.hook_line);
+      if(!k||seenH.has(k))continue;
+      seenH.add(k);
+      restH.push({
+        label:clean(v.label)||'备选开头',
+        mechanism:clean(v.mechanism)||'单变量开头',
+        hook_line:clean(v.hook_line),
+        ...(clean(v.hook_line_zh)?{hook_line_zh:clean(v.hook_line_zh)}:{}),
+        ...(clean(v.target_shift)?{target_shift:clean(v.target_shift)}:{}),
+        ...(clean(v.reason)?{reason:clean(v.reason)}:{}),
+        ...(v.is_fallback?{is_fallback:true}:{}),
+        recommend_tier:normAiTier(v.recommend_tier||v.tier)
+      });
+    }
+    sc.hook_ab_variants=[prevEntry,...restH].slice(0,5);
+  } else if(isCta){
+    const cta=clean(body.cta_line);
+    requireValue(sc.shots.length>1,'请先把开头与结尾拆成独立分镜。');
+    const lastIdx=sc.shots.length-1;
+    const baseCta=clean(sc.cta_line)||clean(sc.shots[lastIdx]?.voiceover);
+    requireValue(cta && normLineKey(cta)!==normLineKey(baseCta),'请选择另一个结尾引导。');
+    const oldCtaZh=clean(sc.cta_line_zh)||clean(sc.shots[lastIdx]?.voiceover_zh);
+    const extraFallbacks=Array.isArray(body.fallback_cta_variants)?body.fallback_cta_variants:[];
+    const pool=[...(Array.isArray(sc.cta_ab_variants)?sc.cta_ab_variants:[]),...extraFallbacks];
+    const pickedCta=pool.find(v=>normLineKey(v?.cta_line)===normLineKey(cta));
+    const prevEntry=baseCta?{
+      label:clean(sc.cta_label)||'原主结尾',
+      mechanism:clean(sc.cta_mechanism)||'原版主结尾',
+      cta_line:baseCta,
+      ...(oldCtaZh?{cta_line_zh:oldCtaZh}:{}),
+      ...(clean(sc.cta_reason)?{reason:clean(sc.cta_reason)}:{}),
+      ...(sc.cta_is_fallback?{is_fallback:true}:{}),
+      recommend_tier:normAiTier(sc.cta_tier)||'top'
+    }:null;
+    sc.cta_line=cta;
+    sc.shots[lastIdx].voiceover=cta;
+    const nextCtaZh=clean(body.cta_line_zh)||clean(pickedCta?.cta_line_zh);
+    if(nextCtaZh){sc.cta_line_zh=nextCtaZh;sc.shots[lastIdx].voiceover_zh=nextCtaZh;}
+    else{delete sc.cta_line_zh;delete sc.shots[lastIdx].voiceover_zh;}
+    const isCustomCta=!pickedCta&&!body.adopted&&!clean(body.recommend_tier);
+    sc.cta_label=clean(body.cta_label)||clean(pickedCta?.label)||(isCustomCta?'自定义结尾':'');
+    sc.cta_mechanism=clean(body.cta_mechanism)||clean(pickedCta?.mechanism)||(isCustomCta?'人工定制':'');
+    sc.cta_reason=clean(body.cta_reason)||clean(pickedCta?.reason)||'';
+    sc.cta_tier=normAiTier(body.recommend_tier||pickedCta?.recommend_tier)||(isCustomCta?'manual':'');
+    if(body.is_fallback||pickedCta?.is_fallback)sc.cta_is_fallback=true; else delete sc.cta_is_fallback;
+    const seen=new Set([normLineKey(cta),...(baseCta?[normLineKey(baseCta)]:[])]);
+    const rest=[];
+    for(const v of pool){
+      const k=normLineKey(v?.cta_line);
+      if(!k||seen.has(k))continue;
+      seen.add(k);
+      rest.push({
+        label:clean(v.label)||'备选结尾',
+        mechanism:clean(v.mechanism)||'单变量结尾',
+        cta_line:clean(v.cta_line),
+        ...(clean(v.cta_line_zh)?{cta_line_zh:clean(v.cta_line_zh)}:{}),
+        ...(clean(v.target_shift)?{target_shift:clean(v.target_shift)}:{}),
+        ...(clean(v.reason)?{reason:clean(v.reason)}:{}),
+        ...(v.is_fallback?{is_fallback:true}:{}),
+        recommend_tier:normAiTier(v.recommend_tier||v.tier)
+      });
+    }
+    sc.cta_ab_variants=[...(prevEntry?[prevEntry]:[]),...rest].slice(0,5);
   } else {
     requireValue(body.shots?.length===sc.shots.length,'分镜数量已变，请重新打开。');
-    sc.shots=sc.shots.map((sh,i)=>({...sh,...body.shots[i]}));
+    const lastIdx=sc.shots.length-1;
+    sc.shots=sc.shots.map((sh,i)=>{
+      const patch=body.shots[i]||{};
+      const next={...sh,...patch};
+      const voChanged=patch.voiceover!=null&&clean(patch.voiceover)!==clean(sh.voiceover);
+      if(voChanged&&!clean(patch.voiceover_zh)){
+        delete next.voiceover_zh;
+        if(i===0){delete sc.hook_line_zh;delete sc.hook_tier;delete sc.hook_label;delete sc.hook_reason;delete sc.hook_is_fallback;}
+        if(i===lastIdx){delete sc.cta_line_zh;delete sc.cta_tier;delete sc.cta_label;delete sc.cta_reason;delete sc.cta_is_fallback;}
+      }
+      return next;
+    });
     requireValue(Number.isFinite(Number(body.seconds))&&Number(body.seconds)>0,'请填写正确的总时长。');
     sc.duration_seconds=Number(body.seconds);
     delete sc.sab;
@@ -254,7 +595,7 @@ export function editScript(state,w,body) {
     requireValue(first?.seconds>0 && first.seconds<=3,'首镜需独立控制在 3 秒内，先调整分镜时间。');
   }
   const r=addResult(state,w,'script',{structured:sc,method_ids:old.method_ids,mode:'manual',parent_id:old.id,
-    summary:(isHook?'新开头':'修订脚本')+' · '+sc.hook_line,report:scriptText(sc),experiment_id:isHook?(old.experiment_id||old.id):undefined});
+    summary:(isHook?'新开头':isCta?'新结尾':'修订脚本')+' · '+(isCta?sc.cta_line:sc.hook_line),report:scriptText(sc),experiment_id:isHook?(old.experiment_id||old.id):undefined});
   logScript(state,w,old,r,body);
   return r;
 }

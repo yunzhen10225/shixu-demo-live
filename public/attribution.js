@@ -48,8 +48,8 @@ function scriptParts(variant) {
   const opening = text(first?.voiceover);
   if (!opening || !sc.shots.every(sh=>sh && text(sh.visual) && text(sh.time_range))) return null;
   if ([sc.hook_line,variant.opening_segment].some(x=>x!=null && text(x)!==opening)) return null;
-  const {hook_line,hook_ab_variants,director_check_60,shots,...rest} = sc;
-  const {voiceover,...openingShot} = first;
+  const {hook_line,hook_line_zh,hook_label,hook_mechanism,hook_reason,hook_tier,hook_is_fallback,hook_ab_variants,director_check_60,shots,...rest} = sc;
+  const {voiceover,voiceover_zh,...openingShot} = first;
   const fixed = JSON.stringify({...rest,shots:[openingShot,...body]}, (_,v) =>
     v && typeof v==='object' && !Array.isArray(v)
       ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);

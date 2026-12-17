@@ -370,9 +370,10 @@ html[data-theme=dark] .modal-body .close{background:var(--soft)}
  .sx-shot-table tr+tr{border-top:2px solid var(--line)}
  .sx-shot-table tr td{width:100%!important;padding:9px 12px}
  .sx-shot-table td:not(:first-child):before{display:block;font-weight:600;color:var(--muted);margin-bottom:4px}
- .sx-shot-table td:nth-child(2):before{content:'动作画面'}
- .sx-shot-table td:nth-child(3):before{content:'口播'}
- .sx-shot-table td:nth-child(4):before{content:'画面证据与音效'}
+ .sx-shot-table td:nth-child(2):before{content:'分镜设计'}
+ .sx-shot-table td:nth-child(3):before{content:'动作画面'}
+ .sx-shot-table td:nth-child(4):before{content:'口播（外文 / 中文版）'}
+ .sx-shot-table td:nth-child(5):before{content:'画面证据与音效'}
  .sx-shot-time{display:inline-block;margin-left:8px}
  .sx-fold summary small{display:none}
  .metrics .section-top,.stage-tip{flex-wrap:wrap}
@@ -406,14 +407,27 @@ html[data-theme=dark] .modal-body .close{background:var(--soft)}
 #find-results .project-row :is(.work-when,svg:last-child){display:none}
 #find-results .project-row .thumb svg{display:block}
 .modal-body .ux-search input[type=search]{padding:7px 0;border:0;outline:0}
-[data-theme=dark] :is(.page,dialog) :is(.desk-check,.desk-check.pending,.sx-mode-pill,.sx-meta-chip,.sx-pick-badge,.sx-sab-card,.sx-ev-badge,.sx-platform-pill,.sx-quote,.sx-source-btn,.sx-boundary-alert,.sx-source-chip,.sx-hc-box,.sx-sab-mini,.sx-sfx-tag,.sx-constraint-tag,.sx-cta-sec,.sx-stage0-bar,.sx-video-scene-card,.sx-readiness-box,.sx-skeleton-card,.sx-skel-box,.sx-audit-box,.sx-raw-fold,.sx-md-fold,.sx-mini-btn,.sx-foot-btn,.sx-choice-guide,.sx-choice-guide span,.sx-frame-gen-box,.sx-gen-frame-item,.sx-skel-bar,.sx-video-empty,.file-text,.report pre,.e2e-preset,.e2e-box,.e2e-mini,.e2e-step,.feishu-card,.feishu-kv,.eval-calib-box,.desk .method-row:has(input:checked)){
+[data-theme=dark] :is(.page,dialog) :is(.desk-check,.desk-check.pending,.sx-mode-pill,.sx-meta-chip,.sx-pick-badge,.sx-sab-card,.sx-ev-badge,.sx-platform-pill,.sx-quote,.sx-source-btn,.sx-boundary-alert,.sx-source-chip,.sx-hc-box,.sx-sab-mini,.sx-sfx-tag,.sx-constraint-tag,.sx-cta-sec,.sx-stage0-bar,.sx-video-scene-card,.sx-readiness-box,.sx-skeleton-card,.sx-skel-box,.sx-audit-box,.sx-raw-fold,.sx-md-fold,.sx-mini-btn,.sx-foot-btn,.sx-choice-guide,.sx-choice-guide span,.sx-choice-card,.sx-zh-box,.sx-frame-gen-box,.sx-gen-frame-item,.sx-skel-bar,.sx-video-empty,.file-text,.report pre,.e2e-preset,.e2e-box,.e2e-mini,.e2e-step,.feishu-card,.feishu-kv,.eval-calib-box),
+[data-theme=dark] .page .desk .method-row:has(input:checked){
  background:var(--soft);border-color:var(--line);color:var(--ink)
 }
-[data-theme=dark] .page .sx-sab-card.sx-pickable:is(.selected,:hover),
-[data-theme=dark] .page .sx-pain-card.sx-pickable-card.selected,
-[data-theme=dark] .page .sx-video-scene-card.selected,
-[data-theme=dark] .page .sx-pick-badge.on,
-[data-theme=dark] .page .sx-auto-saved-tag{background:#284e40;border-color:#80b795;color:#e7f6ec}
+:root[data-theme=dark] .page .sx-choice-card[role=button]:hover{background:#213a30;border-color:#68a381;color:var(--ink)}
+:root[data-theme=dark] .page .sx-choice-card.is-avoid-card:not(.selected){background:#2c2222;border-color:#6e4440;color:var(--ink)}
+:root[data-theme=dark] .page .sx-sab-card.sx-pickable:is(.selected,:hover),
+:root[data-theme=dark] .page .sx-pain-card.sx-pickable-card.selected,
+:root[data-theme=dark] .page .sx-choice-card.selected,
+:root[data-theme=dark] .page .sx-video-scene-card.selected,
+:root[data-theme=dark] .page .sx-pick-badge.on,
+:root[data-theme=dark] .page .sx-auto-saved-tag{background:#284e40;border-color:#80b795;color:#e7f6ec}
+:root[data-theme=dark] :is(.page,dialog) .panel span.rank-badge.top{background:#214e3a;color:#b8f0cf;border-color:#4b936d}
+:root[data-theme=dark] :is(.page,dialog) .panel span.rank-badge.rec{background:#234337;color:#c9ebd6;border-color:#43785f}
+:root[data-theme=dark] :is(.page,dialog) .panel span.rank-badge.neutral{background:#2b3a34;color:#d0ddd6;border-color:#4b6057}
+:root[data-theme=dark] :is(.page,dialog) .panel span.rank-badge.avoid{background:#4f2422;color:#ffd0ca;border-color:#934c46}
+:root[data-theme=dark] :is(.page,dialog) .panel div.method-reason{background:#1f3b2f;color:#c9ebd6;border:1px solid #35634d}
+:root[data-theme=dark] :is(.page,dialog) .panel div.method-reason.is-avoid{background:#472220;color:#ffd2cc;border:1px solid #8a443e}
+:root[data-theme=dark] :is(.page,dialog) .panel div.sx-shot-camera{color:#a8dfc0}
+:root[data-theme=dark] :is(.page,dialog) .panel div.sx-shot-pacing{color:#b7c9bf}
+:root[data-theme=dark] :is(.page,dialog) .panel div.sx-shot-objection{color:#f1ce94}
 [data-theme=dark] .page .desk-check.pending,[data-theme=dark] .page .sx-subcard.warn{background:#493722}
 [data-theme=dark] .sx-legacy-preview:after{background:linear-gradient(0deg,var(--soft),transparent)}
 [data-theme=dark] .page .sx-shot-table tbody tr:hover{background:var(--soft)}

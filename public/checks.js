@@ -184,6 +184,13 @@ export function checkScript(script, options = {}) {
     if (!cjk.test(line) && speed(countUnits(line),span) > limit) warnings.push(`${label}超出 ${span} 秒的口播容量，采用前请缩短。`);
     checkFocus(label, line, options.focus, warnings);
   }
+  const lastSpan = shots.at(-1)?.seconds || 0;
+  for (const [i,v] of list(script.cta_ab_variants).entries()) {
+    const label = text(v?.label) || `备选结尾 ${i+1}`;
+    const line = spoken(v?.cta_line);
+    if (!line || !lastSpan) continue;
+    if (limit && !cjk.test(line) && speed(countUnits(line),lastSpan) > limit) warnings.push(`${label}超出末镜 ${lastSpan} 秒的口播容量，采用前请缩短。`);
+  }
   if (text(options.focus) && !raw.some(s => text(s?.objection))) warnings.push('请指出哪一镜、哪个动作回应了选定的购买顾虑。');
   claims.push(['卖点',script.sab?.product_action],['用户利益',script.sab?.user_benefit],['片尾',script.cta_line]);
   checkClaims(claims,options.proof,errors,warnings);

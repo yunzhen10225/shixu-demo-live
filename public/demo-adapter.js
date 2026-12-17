@@ -594,7 +594,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       return jsonResp(w);
     }
 
-    const adoptHookMatch = path.match(/^\/api\/works\/([^/]+)\/adopt-hook$/);
+    const adoptHookMatch = path.match(/^\/api\/works\/([^/]+)\/adopt-(hook|cta)$/);
     if (adoptHookMatch && method === 'POST') {
       const wid = decodeURIComponent(adoptHookMatch[1]);
       const w=state.works.find(x=>x.id===wid);

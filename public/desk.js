@@ -136,10 +136,18 @@ function direction(w,action,fromSelection){
   };
 }
 
-function revise(w,hook){
+function revise(w,mode){
   const r=active(ctx.getState(),w,'script'), sc=r.structured;
-  const content=hook?field('hook','新首句','','只替换首镜口播，正文、画面和时间保持不变',true):field('seconds','总秒数',sc.duration_seconds,'',true)+sc.shots.map((sh,i)=>`<fieldset><legend>${h(sh.id||i+1)}</legend>${field('time_range'+i,'起止时间',sh.time_range,'0–3s',true)}${field('visual'+i,'画面',sh.visual,'',true,true)}${field('voiceover'+i,'口播',sh.voiceover,'可留空',false,true)}${field('visible_result'+i,'可见结果',sh.visible_result)}${field('sfx'+i,'音效与现场声',sh.sfx,'无音效可留空')}</fieldset>`).join('');
-  ctx.modal(hook?'只换前三秒':'修改分镜',form(hook?'hook':'edit',w.id,`<input type="hidden" name="result_id" value="${h(r.id)}">${content}${field('reason','想验证什么','','可留空，例如先说收纳难题，观众会不会更愿意点商品？')}${hook?field('metric','观察指标',w.strategy?.metric||'','如同来源 72 小时商品点击率')+field('alternative','还可能受什么影响','','如受众或投放时段不同'):''}<p class="hint">系统会自动保留 v${r.revision}，新改动记为新版本并重新检查。</p>`,'应用为新版本'));
+  const isHook=mode===true||mode==='hook';
+  const isCta=mode==='cta';
+  const content=isHook
+    ?field('hook','新首句','','只替换首镜口播，正文、画面和时间保持不变',true)+field('hook_zh','中文对照（选填）','','便于团队审稿对照')
+    :isCta
+    ?field('cta','新结尾引导',sc.cta_line||'','只替换末镜收口口播，前面画面与证据保持不变',true)+field('cta_zh','中文对照（选填）',sc.cta_line_zh||'','便于团队审稿对照')
+    :field('seconds','总秒数',sc.duration_seconds,'',true)+sc.shots.map((sh,i)=>`<fieldset><legend>${h(sh.id||i+1)}</legend>${field('time_range'+i,'起止时间',sh.time_range,'0–3s',true)}${field('visual'+i,'画面',sh.visual,'',true,true)}${field('voiceover'+i,'口播',sh.voiceover,'可留空',false,true)}${field('visible_result'+i,'可见结果',sh.visible_result)}${field('sfx'+i,'音效与现场声',sh.sfx,'无音效可留空')}</fieldset>`).join('');
+  const title=isHook?'只换前三秒':isCta?'只换结尾引导':'修改分镜';
+  const action=isHook?'hook':isCta?'cta':'edit';
+  ctx.modal(title,form(action,w.id,`<input type="hidden" name="result_id" value="${h(r.id)}">${content}${field('reason','想验证什么','','可留空，例如换低门槛引导后，点击率会不会更高？')}${isHook||isCta?field('metric','观察指标',w.strategy?.metric||'','如同来源 72 小时商品点击率')+field('alternative','还可能受什么影响','','如受众或投放时段不同'):''}<p class="hint">系统会自动保留 v${r.revision}，新改动记为新版本并重新检查。</p>`,'应用为新版本'));
 }
 function chooseSnapshot(w,optional){
   const state=ctx.getState(),r=active(state,w,'script'),rows=matched(state,w,r);
@@ -296,7 +304,7 @@ export function renderDesk(state,w,module,r){
       <button type="button" class="small-link" data-step-stage="needs" data-work-id="${h(w.id)}">${directionParts.length?'回第 1 步修改':autoDirectionParts.length?'回第 1 步微调':'去第 1 步调研'}</button>
     </div>
     ${controls?`<div class="desk-actions">
-      ${structured&&module==='script'?button('edit','修改分镜',w.id,!checks(state,w,'script').can_advance)+button('hook','只换首句',w.id):''}
+      ${structured&&module==='script'?button('edit','修改分镜',w.id,!checks(state,w,'script').can_advance)+button('hook','只换首句',w.id)+button('cta','只换结尾',w.id):''}
       ${script&&module==='review'?button('snapshot','记录发布数据',script.id,!r&&!matched(state,w,script).length)+button('feedback','按版本复盘',w.id,!r&&!!matched(state,w,script).length):''}
       ${script&&module==='production'?button('snapshot','记录发布数据',script.id):''}
     </div>`:''}`
@@ -376,7 +384,7 @@ export function initDesk(context){
       }
       if(a==='collect'||a==='lesson')return collection(w,index,a==='lesson');
       if(a==='feedback')return feedback(w);
-      if(a==='edit'||a==='hook')return revise(w,a==='hook');
+      if(a==='edit'||a==='hook'||a==='cta')return revise(w,a);
       if(a==='stageTop3'&&w){
         const stage=b.dataset.stage||w.module;
         stagePanelOpen.set(`${w.id}:${stage}`,true);
@@ -412,7 +420,8 @@ export function initDesk(context){
         const shots=[...f.querySelectorAll('fieldset')].map((_,i)=>Object.fromEntries(['time_range','visual','voiceover','visible_result','sfx'].map(k=>[k,v[k+i]])));
         await send({result_id:v.result_id,seconds:v.seconds,shots,reason:v.reason});
       }
-      if(action==='hook')await ctx.api('/works/'+id+'/adopt-hook','POST',{result_id:v.result_id,hook_line:v.hook,reason:v.reason,metric:v.metric,alternative:v.alternative});
+      if(action==='hook')await ctx.api('/works/'+id+'/adopt-hook','POST',{result_id:v.result_id,hook_line:v.hook,hook_line_zh:v.hook_zh,reason:v.reason,metric:v.metric,alternative:v.alternative});
+      if(action==='cta')await ctx.api('/works/'+id+'/adopt-cta','POST',{result_id:v.result_id,cta_line:v.cta,cta_line_zh:v.cta_zh,reason:v.reason,metric:v.metric,alternative:v.alternative});
       if(action==='feedback'){
         const {footage,channels,costs,feedback,result_id}=v;
         await send({snapshot_id:v.snapshot_id,reviewEvidence:{footage,channels,costs},feedback,result_id});
