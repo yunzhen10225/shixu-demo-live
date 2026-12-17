@@ -274,6 +274,26 @@ function syncNeedsChoicesInBackground(w){
   .then(()=>api('/desk','POST',{action:'syncNeedsChoice',id:w.id,user_choices:payload,strategy:draft}))
   .catch(()=>{});
 }
+function renderSplitBullets(text,{tagByMeaning=false}={}){
+ const raw=String(text||'').trim();
+ if(!raw)return '';
+ const items=raw
+  .split(/(?:\r?\n+|[；;]\s*|(?<=。)\s*)/)
+  .map(s=>s.replace(/^\s*(?:[-•·▪]|\d+[.)、])\s*/,'').replace(/[。；;]+$/,'').trim())
+  .filter(Boolean);
+ if(!items.length)return '';
+ const labelOf=line=>{
+  if(!tagByMeaning||/^[「【]/.test(line)||/^[^：:]{2,6}[：:]/.test(line))return '';
+  if(/^(?:建议|优先|主攻|推荐|适合)/.test(line))return '切入建议：';
+  if(/(?:未知|待实物|待补|待核|尚未|未执行|缺少|缺口|风险|尚无)/.test(line)&&!/(?:已有|支持|品牌资料|自述)/.test(line))return '待补缺口：';
+  if(/(?:已有|支持|自述|品牌资料|核实)/.test(line)&&/(?:未知|待实物|待补|尚未)/.test(line))return '依据与缺口：';
+  if(/(?:已有|支持|自述|品牌资料|买家)/.test(line))return '已有依据：';
+  if(/(?:本轮|仅完成|查漏)/.test(line))return '本轮范围：';
+  return '';
+ };
+ if(items.length===1&&!tagByMeaning)return `<p>${esc(items[0])}</p>`;
+ return `<ul>${items.map(line=>{const lbl=labelOf(line);return `<li>${lbl?`<strong>${esc(lbl)}</strong>`:''}${esc(line)}</li>`;}).join('')}</ul>`;
+}
 function renderNeedsStructured(s,r,w,isLatest,isFocused=false){
  const pains=Array.isArray(s.pains)?s.pains:[];
  const scenes=Array.isArray(s.real_scenes)?s.real_scenes:[];
@@ -300,13 +320,13 @@ function renderNeedsStructured(s,r,w,isLatest,isFocused=false){
  const pickedAngle=angles.find(a=>a.key===ch.angleKey)||angles[0];
  const angleHtml=`<div class="sx-section"><div class="sx-sec-title"><span>④ 切入角度排行榜（${angles.length} 选 1）</span><small>含强烈推荐、多种备选及暂不推荐项，选定后带入脚本框架</small></div><div class="sx-sab-grid">${angles.map(a=>{const on=!ch.customPriority&&pickedAngle.key===a.key;return `<button type="button" class="sx-sab-card sx-pickable ${on?'selected':''}" aria-pressed="${on}" data-pick-angle="${esc(a.key)}" data-work-id="${esc(w.id)}"><div class="sx-pick-head"><span class="sx-sab-k">#${a.rank} ${esc(a.label)} <span class="rank-badge ${a.tier}">${esc(a.badge)}</span></span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选':'点击选择'}</span></div><p>${esc(a.desc)}</p></button>`;}).join('')}</div>${sab.boundary?`<div class="sx-boundary-alert" style="margin-top:10px"><strong>🚫 红线：</strong><span>${esc(sab.boundary)}</span></div>`:''}</div>`;
  const deepBlocks=[
-  aud?.l1_trigger?`<div class="sx-subcard info"><h4>触发瞬间</h4><p>${esc(aud.l1_trigger)}</p></div>`:'',
+  aud?.l1_trigger?`<div class="sx-subcard info"><h4>触发瞬间</h4>${renderSplitBullets(aud.l1_trigger)}</div>`:'',
   aud?.l3_objections?.length?`<div class="sx-subcard warn"><h4>买前顾虑（实拍证据）</h4><ul>${aud.l3_objections.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'',
   aud?.l4_native_voice?.length?`<div class="sx-subcard info"><h4>目标市场常用表达</h4><ul>${aud.l4_native_voice.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'',
   counters.length?`<div class="sx-subcard warn"><h4>反证与不买原因</h4><ul>${counters.map(x=>`<li>${esc(typeof x==='string'?x:(x.text||x.summary||JSON.stringify(x)))}</li>`).join('')}</ul></div>`:''
  ].filter(Boolean);
  const pendingBlocks=[
-  s0?.rationale?`<div class="sx-subcard warn"><h4>当前判断说明（${esc(s0.decision||'待补证')}）</h4><p>${esc(s0.rationale)}</p></div>`:'',
+  s0?.rationale?`<div class="sx-subcard warn"><h4>当前判断说明（${esc(s0.decision||'待补证')}）</h4>${renderSplitBullets(s0.rationale,{tagByMeaning:true})}</div>`:'',
   missingList.length?`<div class="sx-subcard info"><h4>开拍前待补素材 / 实拍核对</h4><ul>${missingList.map(x=>`<li>${esc(typeof x==='string'?x:(x.text||x.summary||JSON.stringify(x)))}</li>`).join('')}</ul></div>`:''
  ].filter(Boolean);
  const pendingFold=pendingBlocks.length?`<details class="sx-fold" style="margin-top:14px"><summary><span>待补清单与调研说明</span><small>${esc(s0?.decision||'待补证')}${missingList.length?` · ${missingList.length} 项待补`:''}</small></summary><div class="sx-fold-body"><div class="sx-two-col">${pendingBlocks.join('')}</div></div></details>`:'';
@@ -572,7 +592,7 @@ function renderVideoAside(w,reports,cards){
      return `<article class="sx-video-scene-card sx-pickable-card ${on?'selected':''}" aria-pressed="${on}" data-pick-scene="${idx}" data-work-id="${esc(w.id)}" role="button" tabindex="0">${photosHtml}<div class="sx-pain-top"><span class="sx-pain-tag">${esc(sc.scene_name||'本土实景底图')}</span><span class="sx-pick-badge ${on?'on':''}">${on?'✓ 已选作主场景':'点击选中'}</span></div>${sc.usage_context?`<p class="sx-pain-summary"><strong>使用场景：</strong>${esc(sc.usage_context)}</p>`:''}${sc.visual_details?`<p class="sx-pain-summary"><strong>环境细节：</strong>${esc(sc.visual_details)}</p>`:''}<div class="sx-pain-foot">${refUrl?`<a class="sx-source-btn is-search" href="${esc(refUrl)}" target="_blank" rel="noopener noreferrer">🖼 搜更多该国实景底图 ↗</a>`:''}</div></article>`;
     }).join('')
   : '';
- const l5Block=l5?`<div class="sx-subcard warn" style="margin-top:12px"><h4>原生感置景与避坑约束</h4><p>${esc(l5)}</p></div>`:'';
+ const l5Block=l5?`<div class="sx-subcard warn" style="margin-top:12px"><h4>原生感置景与避坑约束</h4>${renderSplitBullets(l5)}</div>`:'';
  const missingBlock=missing.length?`<div class="sx-subcard info" style="margin-top:12px"><h4>待补实拍与产品素材</h4><ul>${missing.map(x=>`<li>${esc(typeof x==='string'?x:(x.text||x.summary||JSON.stringify(x)))}</li>`).join('')}</ul></div>`:'';
  const imgAssets=assets.filter(a=>['.png','.jpg','.jpeg','.webp','.gif'].includes(String(a.extension||'').toLowerCase())&&assetFileUrl(a));
  const docAssets=assets.filter(a=>!imgAssets.includes(a));
