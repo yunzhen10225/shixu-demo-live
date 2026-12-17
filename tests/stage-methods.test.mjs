@@ -36,15 +36,15 @@ test('每个阶段运行前均有各槽位默认 Top 1（共 2 张）且支持�
   };
   const state = { works: [w], results: [], snapshots: [], assets: [], method_feedback: [] };
 
-  // 默认每个阶段都自动产出 2 张（每槽位 Top 1）本阶段方法卡，永不 0 张
-  for (const stage of ['needs', 'script', 'production', 'review']) {
+  // 默认每个阶段都自动产出各槽位 Top 1 本阶段方法卡（script 3 槽位=3张，其余 2 槽位=2张），永不 0 张
+  for (const [stage, expectedSlots] of [['needs', 2], ['script', 3], ['production', 2], ['review', 2]]) {
     const picked = stagePickedMethods(w, stage, state);
-    assert.equal(picked.length, 2);
+    assert.equal(picked.length, expectedSlots);
     for (const id of picked) {
       assert.equal(stageOfMethod(id), stage);
     }
     const slots = recommendStageSlots({ title: w.title, brief: w.brief, module: stage, pain: '收纳占空间', scene: '公园遛狗', tier: 'hesitant' }, null, 3);
-    assert.equal(slots.length, 2);
+    assert.equal(slots.length, expectedSlots);
     for (const sl of slots) {
       assert.equal(sl.candidates.length, 3);
       for (const c of sl.candidates) {
@@ -54,6 +54,7 @@ test('每个阶段运行前均有各槽位默认 Top 1（共 2 张）且支持�
     }
   }
   assert.ok(STAGE_SLOTS.script[0].title.includes('0–3s 开头'));
+  assert.ok(STAGE_SLOTS.script[2].title.includes('分镜设计'));
   assert.deepEqual(STAGE_METHOD_GROUPS.production, ['05', '08']);
 
   // 独立持久化 script 与 production 阶段方法卡
@@ -205,10 +206,10 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
   };
   const state2 = { works: [wConfirmed], results: [], snapshots: [], assets: [], method_feedback: [] };
 
-  for (const [stage, expectedTitle, expectedGroups, expectedSlot] of [
-    ['script', '脚本分镜方法卡', '04 开场与留人 · 03 创意与脚本', '0–3s 开头钩子选卡'],
-    ['production', '制作准备方法卡', '05 布景与实拍 · 08 样片与AI控制', '样片验收与 AI 生成控制'],
-    ['review', '发布复盘方法卡', '07 效果复盘 · 06 渠道与投放', '数据诊断与归因复测']
+  for (const [stage, expectedTitle, expectedGroups, expectedSlot, expectedChecked] of [
+    ['script', '脚本分镜方法卡', '04 开头钩子 · 03 正文口播 · 分镜画面设计', '分镜设计与画面节拍', 3],
+    ['production', '制作准备方法卡', '05 布景与实拍 · 08 样片与AI控制', '样片验收与 AI 生成控制', 2],
+    ['review', '发布复盘方法卡', '07 效果复盘 · 06 渠道与投放', '数据诊断与归因复测', 2]
   ]) {
     const html = renderDesk(state2, wConfirmed, stage, null);
     assert.doesNotMatch(html, /手动填写方向|调整方向|修改方向|另开购买动机/);
@@ -222,7 +223,7 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
     assert.doesNotMatch(html, /·\s*0 张/);
     assert.match(html, /🔥 Top 1 强烈推荐/);
     assert.match(html, /展开更多选择/);
-    assert.equal((html.match(/checked/g) || []).length, 2);
+    assert.equal((html.match(/checked/g) || []).length, expectedChecked);
     assert.match(html, new RegExp(`data-stage-panel="w-ui-2:${stage}"`));
   }
 

@@ -81,26 +81,27 @@ export const STAGE_LABELS = {
 };
 export const STAGE_GROUP_DESC = {
   needs: '01 经营判断 · 02 人群与选品',
-  script: '04 开场与留人 · 03 创意与脚本',
+  script: '04 开头钩子 · 03 正文口播 · 分镜画面设计',
   production: '05 布景与实拍 · 08 样片与AI控制',
   review: '07 效果复盘 · 06 渠道与投放'
 };
 export const STAGE_SLOTS = {
   needs: [
-    { key: 'needs_market', title: '① 立项与市场判断', hint: '判断品值不值得拍、竞品与定价边界', groups: ['01'], excludeRoles: ['opening'] },
-    { key: 'needs_audience', title: '② 人群分层与痛点深挖', hint: '拆买家层级、真实顾虑与实物验证', groups: ['02'], excludeRoles: ['opening'] }
+    { key: 'needs_market', title: '① 立项与市场判断', hint: '判断品值不值得拍、竞品阶段与定价红利边界', groups: ['01'], excludeRoles: ['opening'] },
+    { key: 'needs_audience', title: '② 人群分层与痛点深挖', hint: '拆三层买家、真实顾虑、买家原话与实物验证', groups: ['02'], excludeRoles: ['opening'] }
   ],
   script: [
-    { key: 'script_opening', title: '① 0–3s 开头钩子选卡', hint: '决定前 3 秒怎么停住滑屏（开场心理/留人）', groups: ['04'] },
-    { key: 'script_body', title: '② 正文结构与口播表达', hint: '卖点顺序、画面证明、节奏与地道口播', groups: ['03'] }
+    { key: 'script_opening', title: '① 0–3s 开头钩子选卡', hint: '前 3 秒圈人群停滑屏（八大开头 + GMV Max 3 类跑量开头，3s 英文 ≤7 词）', groups: ['03', '04'], includeRoles: ['opening'] },
+    { key: 'script_body', title: '② 正文结构与口播表达', hint: 'S处境 → A单一动作证明 → B可见结果；1稿1动机、口语去翻译腔、≤180词/分', groups: ['03', '04'], includeIds: ['M017', 'M018', 'M020', 'M021', 'M022', 'M025', 'M026', 'M028', 'M029', 'M030'] },
+    { key: 'script_storyboard', title: '③ 分镜设计与画面节拍', hint: '每镜仅 1 个关键动作 · 动作完即切结果特写 · 停顿交给画面 · 连续实拍不跳剪', groups: ['03', '04'], includeIds: ['M014', 'M015', 'M016', 'M019', 'M023', 'M024', 'M027'] }
   ],
   production: [
-    { key: 'prod_shoot', title: '① 实拍机位与原生布景', hint: '镜头角度、光线质感、去广告感置景', groups: ['05'] },
-    { key: 'prod_qc', title: '② 样片验收与 AI 生成控制', hint: '试拍样片标准、AI 提示词与协作交付', groups: ['08'] }
+    { key: 'prod_shoot', title: '① 实拍机位与原生布景', hint: '九宫格构图、双层打光、20s 15–17 画面密度、去广告感置景', groups: ['05'] },
+    { key: 'prod_qc', title: '② 样片验收与 AI 生成控制', hint: '试拍样片标准、AI 与实拍分工、多人协作交付验收', groups: ['08'] }
   ],
   review: [
-    { key: 'review_diag', title: '① 数据诊断与归因复测', hint: '排查 3s 流失、完播与 A/B 对照归因', groups: ['07'] },
-    { key: 'review_growth', title: '② 渠道放量与投放迭代', hint: '自然流、广告与商品卡渠道扩量', groups: ['06'] }
+    { key: 'review_diag', title: '① 数据诊断与归因复测', hint: '前半场核原片执行还原，后半场排内容方向与单变量 A/B 归因', groups: ['07'] },
+    { key: 'review_growth', title: '② 渠道放量与投放迭代', hint: 'GMV Max 铺量+收割配比、删鸡肋素材铁律与多渠道利润核算', groups: ['06'] }
   ]
 };
 const TIER_ZH = { high_intent: '主动找品', hesitant: '有购买顾虑', latent: '潜在人群' };
@@ -483,9 +484,11 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
   const limit = Number.isFinite(perSlot) ? Math.max(1, Math.min(8, Math.floor(perSlot))) : 3;
 
   return slotDefs.map(slot => {
-    // Layer 1: 槽位硬边界（严格按本槽位分组与角色）
+    // Layer 1: 槽位硬边界（严格按本槽位分组、指定 ID 与角色）
     const slotAll = methods.filter(m =>
       slot.groups.includes(m.group) &&
+      (!slot.includeIds || slot.includeIds.includes(m.id)) &&
+      (!slot.includeRoles || slot.includeRoles.includes(m.role)) &&
       !(slot.excludeRoles && slot.excludeRoles.includes(m.role))
     );
 
