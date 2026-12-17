@@ -70,7 +70,7 @@ const topics = {
 export const STAGE_METHOD_GROUPS = {
   needs: ['01', '02'],
   script: ['03', '04'],
-  production: ['05'],
+  production: ['05', '08'],
   review: ['06', '07']
 };
 export const STAGE_LABELS = {
@@ -81,10 +81,29 @@ export const STAGE_LABELS = {
 };
 export const STAGE_GROUP_DESC = {
   needs: '01 经营判断 · 02 人群与选品',
-  script: '03 创意与脚本 · 04 开场与留人',
-  production: '05 布景与实拍',
-  review: '06 渠道与投放 · 07 效果复盘'
+  script: '04 开场与留人 · 03 创意与脚本',
+  production: '05 布景与实拍 · 08 样片与AI控制',
+  review: '07 效果复盘 · 06 渠道与投放'
 };
+export const STAGE_SLOTS = {
+  needs: [
+    { key: 'needs_market', title: '① 立项与市场判断', hint: '判断品值不值得拍、竞品与定价边界', groups: ['01'], excludeRoles: ['opening'] },
+    { key: 'needs_audience', title: '② 人群分层与痛点深挖', hint: '拆买家层级、真实顾虑与实物验证', groups: ['02'], excludeRoles: ['opening'] }
+  ],
+  script: [
+    { key: 'script_opening', title: '① 0–3s 开头钩子选卡', hint: '决定前 3 秒怎么停住滑屏（开场心理/留人）', groups: ['04'] },
+    { key: 'script_body', title: '② 正文结构与口播表达', hint: '卖点顺序、画面证明、节奏与地道口播', groups: ['03'] }
+  ],
+  production: [
+    { key: 'prod_shoot', title: '① 实拍机位与原生布景', hint: '镜头角度、光线质感、去广告感置景', groups: ['05'] },
+    { key: 'prod_qc', title: '② 样片验收与 AI 生成控制', hint: '试拍样片标准、AI 提示词与协作交付', groups: ['08'] }
+  ],
+  review: [
+    { key: 'review_diag', title: '① 数据诊断与归因复测', hint: '排查 3s 流失、完播与 A/B 对照归因', groups: ['07'] },
+    { key: 'review_growth', title: '② 渠道放量与投放迭代', hint: '自然流、广告与商品卡渠道扩量', groups: ['06'] }
+  ]
+};
+const TIER_ZH = { high_intent: '主动找品', hesitant: '有购买顾虑', latent: '潜在人群' };
 
 const byId = new Map(methods.map(m => [m.id, m]));
 const provenance = new Map(videoIndex.flatMap(v => v.methods.map(id => [id,v.tags])));
@@ -438,4 +457,118 @@ export function recommendMethods(input={},limit=5,feedbackStats=null) {
     selected.push(pool.splice(best,1)[0].m);
   }
   return selected;
+}
+
+// 3 层透明标准按阶段职责槽位出卡：
+// ① 硬条件过滤（本槽位分组/角色隔离 + 无实物样机过滤）
+// ② 场景精准匹配（人群层级 + 痛点/场景/产品关键词）
+// ③ 本店真实视频数据与 👍/👎 反馈加权 + 生成明牌推荐理由
+export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 3) {
+  const { module = 'needs', title, brief, tier, pain, scene } = input ?? {};
+  const key = String(module).toLowerCase();
+  const stageKey = Object.hasOwn(STAGE_SLOTS, key) ? key : (Object.hasOwn(aliases, key) && Object.hasOwn(STAGE_SLOTS, aliases[key]) ? aliases[key] : 'needs');
+  const slotDefs = STAGE_SLOTS[stageKey] || [];
+  const [stageTags, stageIds] = Object.hasOwn(stages, tier) ? stages[tier] : ['', ''];
+  const [, roles, priority, defaults] = scenes[stageKey] || scenes.general;
+  const weights = new Map();
+  for (const [field, weight] of [[brief, 2], [title, 3], [scene, 6], [pain, 7]]) {
+    for (const tag of tokens(field)) weights.set(tag, Math.max(weight, weights.get(tag) || 0));
+  }
+  const text = [title, brief, scene, pain].map(asText).join(' ');
+  const noSample = /(?:没[有拿到过]*|缺少|缺|尚无|无|未[拿获]?[取到]?)(?:实物|样品|样机|实拍)|只有.{0,5}(?:图片|商品图|白底图)/.test(text);
+  const rank = (list, id) => {
+    const index = list.split(' ').indexOf(id);
+    return index < 0 ? 0 : Math.max(0, 4 - index);
+  };
+  const limit = Number.isFinite(perSlot) ? Math.max(1, Math.min(8, Math.floor(perSlot))) : 3;
+
+  return slotDefs.map(slot => {
+    // Layer 1: 硬条件过滤
+    let candidates = methods.filter(m =>
+      slot.groups.includes(m.group) &&
+      !(slot.excludeRoles && slot.excludeRoles.includes(m.role))
+    );
+    if (noSample) {
+      const safeOnly = candidates.filter(m =>
+        ['M066', 'M003', 'M013', 'M005', 'M020'].includes(m.id) || !['proof', 'staging'].includes(m.role)
+      );
+      if (safeOnly.length >= limit) candidates = safeOnly;
+    }
+
+    // Layer 2 & 3: 场景匹配 + 实测反馈加权 + 理由生成
+    const scored = candidates.map(m => {
+      let score = Number(has(roles, m.role)) * 4 + rank(defaults, m.id) * 1.2;
+      const tierBoost = rank(stageIds, m.id) * (stageKey === 'script' ? 1.8 : 0.8);
+      score += tierBoost;
+      const hitTags = [];
+      let hitTierTag = false;
+      for (const tag of m.tags) {
+        const w = weights.get(tag) || 0;
+        if (w > 0) hitTags.push(tag);
+        if (has(stageTags, tag)) hitTierTag = true;
+        score += w + Number(has(priority, tag)) * 2 + Number(has(stageTags, tag)) * 1.6;
+      }
+      for (const tag of provenance.get(m.id) || []) {
+        if (weights.has(tag)) {
+          score += 0.4;
+          if (!hitTags.includes(tag) && hitTags.length < 3) hitTags.push(tag);
+        }
+      }
+      if (slot.key === 'script_opening' && m.role === 'opening') score += 5;
+      if (slot.key === 'review_diag' && m.role === 'testing') score += 4;
+      if (weights.has('节奏') && m.role === 'pacing') score += 5;
+      if (weights.has('配音') && m.role === 'voice') score += 5;
+      if (weights.has('适配') && ['M013', 'M093', 'M094', 'M045'].includes(m.id)) score += 5;
+      if (noSample) {
+        if (m.id === 'M066') score += 25;
+        else if (['M003', 'M013', 'M005', 'M020'].includes(m.id)) score += 16;
+        else if (['proof', 'staging'].includes(m.role)) score -= 12;
+      }
+
+      const st = feedbackStats && typeof feedbackStats.get === 'function' ? feedbackStats.get(m.id) : null;
+      if (st && Number.isFinite(st.delta)) score += st.delta;
+
+      const reasons = [];
+      if (noSample && ['M066', 'M003', 'M013', 'M005', 'M020'].includes(m.id)) {
+        reasons.push('无实物样机优先方案');
+      }
+      if (hitTags.length) {
+        reasons.push(`匹配「${hitTags.slice(0, 2).join('/')}」场景痛点`);
+      }
+      if (tier && TIER_ZH[tier] && (tierBoost > 0 || hitTierTag)) {
+        reasons.push(`契合「${TIER_ZH[tier]}」人群`);
+      }
+      if (st && st.delta > 0) {
+        reasons.push(`本店实测提权 +${st.delta}${st.badge ? `（${st.badge.replace(/^⭐\s*实测有效\s*·?\s*/, '')}）` : ''}`);
+      } else if (st && st.delta < 0) {
+        reasons.push(`历史反馈曾踩坑（已降权 ${st.delta}）`);
+      }
+      if (!reasons.length) {
+        reasons.push(`${slot.title.replace(/^[①②]\s*/, '')}高频核心方法`);
+      }
+      return { method: m, score, reasons, reason: reasons.join(' · '), stat: st || null };
+    });
+
+    // 同槽位内做多样性微调选出 Top N
+    const picked = [];
+    const pool = [...scored];
+    while (picked.length < limit && pool.length) {
+      let best = 0, highest = -Infinity;
+      pool.forEach((item, i) => {
+        let adj = item.score;
+        for (const other of picked) {
+          if (other.method.role === item.method.role) adj -= 1.8;
+          if (other.method.tags.every(t => item.method.tags.includes(t))) adj -= 2.5;
+        }
+        if (adj > highest) { highest = adj; best = i; }
+      });
+      picked.push(pool.splice(best, 1)[0]);
+    }
+
+    return {
+      ...slot,
+      candidates: picked,
+      allMethods: candidates
+    };
+  });
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  methods, STAGE_METHOD_GROUPS, recommendMethods, computeMethodStats, collectWorkStageMethods, stageOfMethod
+  methods, STAGE_METHOD_GROUPS, STAGE_SLOTS, recommendMethods, recommendStageSlots, computeMethodStats, collectWorkStageMethods, stageOfMethod
 } from '../public/methods.js';
 import { chooseMethods, stagePickedMethods, prepare, updateDesk } from '../public/flow.js';
 import { renderDesk } from '../public/desk.js';
@@ -29,21 +29,32 @@ test('四阶段方法库严格隔离：推荐和手选过滤均不跨阶段串�
   }
 });
 
-test('每个阶段运行前均有默认 Top 3 且支持独立持久化、禁止跨阶段与超限', () => {
+test('每个阶段运行前均有各槽位默认 Top 1（共 2 张）且支持独立持久化、禁止跨阶段与超限', () => {
   const w = {
     id: 'w-1', title: '折叠宠物碗', brief: '遛狗便携', module: 'needs',
     status: 'draft', revision: 0, strategy: {}
   };
   const state = { works: [w], results: [], snapshots: [], assets: [], method_feedback: [] };
 
-  // 默认每个阶段都自动产出 3 张本阶段方法卡，永不 0 张
+  // 默认每个阶段都自动产出 2 张（每槽位 Top 1）本阶段方法卡，永不 0 张
   for (const stage of ['needs', 'script', 'production', 'review']) {
     const picked = stagePickedMethods(w, stage, state);
-    assert.equal(picked.length, 3);
+    assert.equal(picked.length, 2);
     for (const id of picked) {
       assert.equal(stageOfMethod(id), stage);
     }
+    const slots = recommendStageSlots({ title: w.title, brief: w.brief, module: stage, pain: '收纳占空间', scene: '公园遛狗', tier: 'hesitant' }, null, 3);
+    assert.equal(slots.length, 2);
+    for (const sl of slots) {
+      assert.equal(sl.candidates.length, 3);
+      for (const c of sl.candidates) {
+        assert.ok(sl.groups.includes(c.method.group), `${sl.key} 不应出现跨组卡 ${c.method.id}`);
+        assert.ok(c.reason && c.reason.length > 0, `${sl.key} 必须输出明牌推荐理由`);
+      }
+    }
   }
+  assert.ok(STAGE_SLOTS.script[0].title.includes('0–3s 开头'));
+  assert.deepEqual(STAGE_METHOD_GROUPS.production, ['05', '08']);
 
   // 独立持久化 script 与 production 阶段方法卡
   const scriptCards = methods.filter(m => STAGE_METHOD_GROUPS.script.includes(m.group)).slice(0, 4).map(m => m.id);
@@ -174,25 +185,28 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
   const wEmpty = { id: 'w-ui-1', title: '折叠宠物碗', brief: '遛狗便携', module: 'needs', status: 'ready', revision: 1, strategy: {} };
   const state = { works: [wEmpty], results: [], snapshots: [], assets: [], method_feedback: [] };
 
-  // 1) needs 未定方向时：不出现「购买方向」和「手动填写方向」，出现展开的需求调研方法卡且默认勾选 3 张
+  // 1) needs 未定方向时：不出现「购买方向」和「手动填写方向」，出现展开的需求调研方法卡（双槽位，各默认勾选 Top 1 共 2 张 + 明牌推荐理由）
   const needsHtml = renderDesk(state, wEmpty, 'needs', null);
   assert.doesNotMatch(needsHtml, /购买方向|手动填写方向/);
   assert.match(needsHtml, /需求调研方法卡/);
   assert.match(needsHtml, /01 经营判断 · 02 人群与选品/);
+  assert.match(needsHtml, /立项与市场判断/);
+  assert.match(needsHtml, /人群分层与痛点深挖/);
+  assert.match(needsHtml, /💡 推荐理由：/);
   assert.doesNotMatch(needsHtml, /0 张/);
-  assert.equal((needsHtml.match(/checked/g) || []).length, 3);
+  assert.equal((needsHtml.match(/checked/g) || []).length, 2);
 
-  // 2) script / production / review：无购买方向决策 UI，只有一行只读摘要 + 回第 1 步链接 + 各自专属方法卡
+  // 2) script / production / review：无购买方向决策 UI，只有一行只读摘要 + 回第 1 步链接 + 各自双槽位专属方法卡
   const wConfirmed = {
     id: 'w-ui-2', title: '折叠宠物碗', brief: '遛狗便携', module: 'script', status: 'ready', revision: 2,
     strategy: { tier: 'hesitant', pain: '普通碗占空间', scene: '公园遛狗', decision: '推进', round: '1' }
   };
   const state2 = { works: [wConfirmed], results: [], snapshots: [], assets: [], method_feedback: [] };
 
-  for (const [stage, expectedTitle, expectedGroups] of [
-    ['script', '脚本分镜方法卡', '03 创意与脚本 · 04 开场与留人'],
-    ['production', '制作准备方法卡', '05 布景与实拍'],
-    ['review', '发布复盘方法卡', '06 渠道与投放 · 07 效果复盘']
+  for (const [stage, expectedTitle, expectedGroups, expectedSlot] of [
+    ['script', '脚本分镜方法卡', '04 开场与留人 · 03 创意与脚本', '0–3s 开头钩子选卡'],
+    ['production', '制作准备方法卡', '05 布景与实拍 · 08 样片与AI控制', '样片验收与 AI 生成控制'],
+    ['review', '发布复盘方法卡', '07 效果复盘 · 06 渠道与投放', '数据诊断与归因复测']
   ]) {
     const html = renderDesk(state2, wConfirmed, stage, null);
     assert.doesNotMatch(html, /手动填写方向|调整方向|修改方向|另开购买动机/);
@@ -201,8 +215,10 @@ test('renderDesk 视图校验：需求调研去掉空购买方向卡，下游三
     assert.match(html, /data-step-stage="needs"/);
     assert.match(html, new RegExp(expectedTitle));
     assert.match(html, new RegExp(expectedGroups));
+    assert.match(html, new RegExp(expectedSlot));
+    assert.match(html, /💡 推荐理由：/);
     assert.doesNotMatch(html, /0 张/);
-    assert.equal((html.match(/checked/g) || []).length, 3);
+    assert.equal((html.match(/checked/g) || []).length, 2);
     assert.match(html, new RegExp(`data-stage-panel="w-ui-2:${stage}"`));
   }
 

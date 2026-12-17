@@ -1,4 +1,4 @@
-import {methods,coverage,videoIndex,computeMethodStats,recommendMethods,STAGE_METHOD_GROUPS,STAGE_LABELS,STAGE_GROUP_DESC,methodsForStage} from './methods.js';
+import {methods,coverage,videoIndex,computeMethodStats,recommendMethods,recommendStageSlots,STAGE_METHOD_GROUPS,STAGE_LABELS,STAGE_GROUP_DESC,methodsForStage} from './methods.js';
 import {tiers,kinds,active,matched,checks,chooseMethods,stagePickedMethods,experiments,pairText,reviewSnapshot} from './flow.js';
 import {processDialog,comparisons,clock} from './process-view.js';
 let ctx;
@@ -14,7 +14,8 @@ const methodCard=(m,selected,meta={})=>{
   const aiTag=meta.isSuggested?`<span class="badge ready" style="margin-left:4px;font-size:11px">✨ AI 推荐</span>`:'';
   const statColor=st?.tone==='good'?'background:#e8f5ee;color:#1f5c3a;border:1px solid #b9dec8':st?.tone==='warn'?'background:#fdf2f2;color:#9b2c2c;border:1px solid #f5c6c6':'background:#f3f4f6;color:#4b5563';
   const statTag=st?.badge?`<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:11px;font-weight:500;${statColor}">${h(st.badge)}</span>`:'';
-  return `<label class="method-row">${selected?`<input type="checkbox" name="methodIds" value="${m.id}" ${selected.includes(m.id)?'checked':''}>`:''}<span><strong>${h(m.title)}</strong> <small>${h(m.id)}</small>${aiTag}${statTag}<br>${h(m.rule)}<small>${h(m.when)} · ${h(m.boundary)}</small></span></label>`;
+  const reasonHtml=meta.reason?`<div class="method-reason">💡 推荐理由：${h(meta.reason)}</div>`:'';
+  return `<label class="method-row">${selected?`<input type="checkbox" name="methodIds" value="${m.id}" ${selected.includes(m.id)?'checked':''}>`:''}<span><strong>${h(m.title)}</strong> <small>${h(m.id)}</small>${aiTag}${statTag}<br>${h(m.rule)}${reasonHtml}<small>${h(m.when)} · ${h(m.boundary)}</small></span></label>`;
 };
 const listItems=ls=>`<ul>${ls.map(x=>`<li>${h(x)}</li>`).join('')}</ul>`;
 function methodLibrary(){
@@ -108,10 +109,13 @@ function direction(w,action,fromSelection){
   }
   const statsMap=computeMethodStats(state);
   const needsPool=methodsForStage('needs');
-  const suggested=recommendMethods({title:w.title,brief:w.brief,module:'needs',tier:s.tier,pain:s.pain,scene:s.scene,strictStage:true},5,statsMap);
+  const needsSlots=recommendStageSlots({title:w.title,brief:w.brief,module:'needs',tier:s.tier,pain:s.pain,scene:s.scene},statsMap,3);
+  const slotTop1Ids=[...new Set(needsSlots.map(sl=>sl.candidates[0]?.method?.id).filter(Boolean))];
+  const suggested=needsSlots.flatMap(sl=>sl.candidates.map(c=>c.method));
   const suggestedIds=new Set(suggested.map(m=>m.id));
+  const reasonById=new Map(needsSlots.flatMap(sl=>sl.candidates.map(c=>[c.method.id,c.reason])));
   const savedNeeds=(Array.isArray(s.stageMethods?.needs)&&s.stageMethods.needs.length?s.stageMethods.needs:(s.methodIds||[])).filter(id=>needsPool.some(m=>m.id===id));
-  const pickedIds=savedNeeds.length?savedNeeds:suggested.slice(0,3).map(m=>m.id);
+  const pickedIds=savedNeeds.length?savedNeeds:slotTop1Ids;
   const bank=state.materials||[];
   const selected=branch?[]:w.materialIds||[];
   const ordered=[...suggested,...needsPool.filter(m=>!suggestedIds.has(m.id))];
@@ -131,9 +135,9 @@ function direction(w,action,fromSelection){
     <details open><summary>🤖 需求调研方法卡（${h(STAGE_GROUP_DESC.needs)} · 最多 5 张）</summary>
       <div style="display:flex;gap:8px;align-items:center;margin:8px 0">
         <input type="search" placeholder="搜索方法或编号" data-filter-method aria-label="搜索方法" style="flex:1;margin:0">
-        <button type="button" class="btn small" data-pick-top3-methods>✨ 一键选 AI 推荐 Top 3</button>
+        <button type="button" class="btn small" data-pick-top3-methods>✨ 一键选各槽位 Top 1</button>
       </div>
-      <div class="method-pick">${ordered.map(m=>methodCard(m,pickedIds,{isSuggested:suggestedIds.has(m.id),stat:statsMap.get(m.id)})).join('')}</div></details>
+      <div class="method-pick">${ordered.map(m=>methodCard(m,pickedIds,{isSuggested:suggestedIds.has(m.id),stat:statsMap.get(m.id),reason:reasonById.get(m.id)})).join('')}</div></details>
     ${bank.length?`<details><summary>复用其他作品的素材与经验</summary>${bank.map(m=>`<label class="method-row"><input type="checkbox" name="materialIds" value="${h(m.id)}" ${selected.includes(m.id)?'checked':''}><span>${h(kinds[m.kind]||(m.evidence==='comparison'?'复测观察 · '+m.verdict:'待复测'))} · ${h(m.title)}<small>${h(m.text)} · ${h(m.when)} ${h(m.exception)} ${h(m.observed)}</small></span></label>`).join('')}</details>`:''}
     <p class="hint">运行时将向 AI 提交填写的资料和所选参考文字。仅使用可公开的内容。</p>`;
   ctx.modal((branch?'另开方向':'确认购买方向')+' · 第 '+round+' 轮',form(branch?'branch':'plan',w.id,body,'保存方向',branch?'':'<button type="submit" class="btn" value="generate">保存并写脚本</button>'));
@@ -142,9 +146,9 @@ function direction(w,action,fromSelection){
   f.querySelector('[data-filter-method]').oninput=e=>f.querySelectorAll('.method-pick label').forEach(l=>l.hidden=!l.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase()));
   const top3Btn=f.querySelector('[data-pick-top3-methods]');
   if(top3Btn)top3Btn.onclick=()=>{
-    const top3=new Set(suggested.slice(0,3).map(m=>m.id));
-    f.querySelectorAll('input[name=methodIds]').forEach(cb=>{cb.checked=top3.has(cb.value);});
-    ctx.toast('已一键勾选 AI 推荐 Top 3 方法卡');
+    const topSet=new Set(slotTop1Ids);
+    f.querySelectorAll('input[name=methodIds]').forEach(cb=>{cb.checked=topSet.has(cb.value);});
+    ctx.toast('已一键勾选各槽位 AI 推荐 Top 1 方法卡');
   };
 }
 
@@ -213,12 +217,9 @@ function renderStageMethodSelector(state,w,module,r,statsMap,controls){
   }
   const allowed=STAGE_METHOD_GROUPS[module];
   const s=w.strategy||{};
-  const suggested=recommendMethods({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene,strictStage:true},5,statsMap);
-  const suggestedIds=new Set(suggested.map(m=>m.id));
+  const slots=recommendStageSlots({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene},statsMap,3);
   const pickedIds=stagePickedMethods(w,module,state);
   const attached=(r?.method_ids||[]).map(id=>methods.find(m=>m.id===id)).filter(m=>m&&allowed.includes(m.group));
-  const extras=[...new Set([...pickedIds,...attached.map(m=>m.id)])].filter(id=>!suggestedIds.has(id)).map(id=>methods.find(m=>m.id===id)).filter(Boolean);
-  const list=[...suggested,...extras];
   const stageLabel=STAGE_LABELS[module]||module;
   const groupDesc=STAGE_GROUP_DESC[module]||'';
   const attachedIds=attached.map(m=>m.id);
@@ -230,21 +231,40 @@ function renderStageMethodSelector(state,w,module,r,statsMap,controls){
     :`已选 ${pickedIds.length}/5 张（运行自动带入）`;
   const panelKey=`${w.id}:${module}`;
   const isOpen=stagePanelOpen.has(panelKey)?stagePanelOpen.get(panelKey):!r;
-  const cardsHtml=list.map(m=>{
+  const renderSlotCard=(m,idx,reason,isRec)=>{
     const st=statsMap.get(m.id);
     const checked=pickedIds.includes(m.id);
-    const aiTag=suggestedIds.has(m.id)?`<span class="badge ready" style="margin-left:4px;font-size:11px">✨ AI 推荐</span>`:'';
+    const aiTag=isRec?`<span class="badge ready" style="margin-left:4px;font-size:11px">✨ AI 推荐 #${idx+1}</span>`:'';
     const statColor=st?.tone==='good'?'background:#e8f5ee;color:#1f5c3a;border:1px solid #b9dec8':st?.tone==='warn'?'background:#fdf2f2;color:#9b2c2c;border:1px solid #f5c6c6':'background:#f3f4f6;color:#4b5563';
     const statTag=st?.badge?`<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;font-size:11px;font-weight:500;${statColor}">${h(st.badge)}</span>`:'';
-    return `<label class="method-row"><input type="checkbox" data-stage-method="${h(m.id)}" data-work-id="${h(w.id)}" data-stage="${h(module)}" ${checked?'checked':''} ${controls?'':'disabled'}><span><strong>${h(m.title)}</strong> <small>${h(m.id)}</small>${aiTag}${statTag}<br>${h(m.rule)}<small>${h(m.when)} · ${h(m.boundary)}</small></span></label>`;
+    const reasonHtml=reason?`<div class="method-reason">💡 推荐理由：${h(reason)}</div>`:'';
+    return `<label class="method-row"><input type="checkbox" data-stage-method="${h(m.id)}" data-work-id="${h(w.id)}" data-stage="${h(module)}" ${checked?'checked':''} ${controls?'':'disabled'}><span><strong>${h(m.title)}</strong> <small>${h(m.id)}</small>${aiTag}${statTag}<br>${h(m.rule)}${reasonHtml}<small>${h(m.when)} · ${h(m.boundary)}</small></span></label>`;
+  };
+  const slotPickedIds=new Set();
+  const slotsHtml=slots.map(slot=>{
+    const candIds=new Set(slot.candidates.map(c=>c.method.id));
+    const slotExtras=[...new Set([...pickedIds,...attachedIds])]
+      .filter(id=>!candIds.has(id))
+      .map(id=>methods.find(m=>m.id===id))
+      .filter(m=>m&&slot.groups.includes(m.group));
+    const rows=[
+      ...slot.candidates.map((c,idx)=>{slotPickedIds.add(c.method.id);return renderSlotCard(c.method,idx,c.reason,true);}),
+      ...slotExtras.map(m=>{slotPickedIds.add(m.id);return renderSlotCard(m,-1,'已手动选用或上轮使用',false);})
+    ].join('');
+    return `<div class="desk-slot-group" data-slot="${h(slot.key)}"><div class="desk-slot-head"><strong>${h(slot.title)}</strong><small>${h(slot.hint)}</small></div><div class="method-pick">${rows}</div></div>`;
   }).join('');
+  const leftoverExtras=[...new Set([...pickedIds,...attachedIds])]
+    .filter(id=>!slotPickedIds.has(id))
+    .map(id=>methods.find(m=>m.id===id))
+    .filter(m=>m&&allowed.includes(m.group));
+  const leftoverHtml=leftoverExtras.length?`<div class="desk-slot-group"><div class="desk-slot-head"><strong>其他已选本阶段方法</strong></div><div class="method-pick">${leftoverExtras.map(m=>renderSlotCard(m,-1,'本阶段已选卡片',false)).join('')}</div></div>`:'';
   return `<details class="desk-stage-methods" data-stage-panel="${h(panelKey)}" ${isOpen?'open':''}><summary>🤖 ${h(stageLabel)}方法卡（${h(groupDesc)}）· ${h(summaryRight)}</summary>
     <div class="desk-stage-methods-bar" data-stage-methods-box="${h(module)}">
-      <div class="desk-actions" style="margin-top:6px;margin-bottom:4px;justify-content:space-between">
-        <small>默认勾选本阶段 AI 推荐 Top 3（最多选 5 张），切换即时保存并在运行时提供给 AI</small>
-        ${controls?button('stageTop3','✨ 一键选 AI 推荐 Top 3',w.id,false,`data-stage="${h(module)}"`):''}
+      <div class="desk-actions" style="margin-top:6px;margin-bottom:6px;justify-content:space-between">
+        <small>按职责槽位出 Top 3（默认各勾 Top 1，可增减至 1–5 张），切换即时保存并在运行时带入</small>
+        ${controls?button('stageTop3','✨ 一键选各槽位 Top 1',w.id,false,`data-stage="${h(module)}"`):''}
       </div>
-      <div class="method-pick">${cardsHtml}</div>
+      <div class="desk-slot-grid">${slotsHtml}${leftoverHtml}</div>
       <div class="desk-actions">${button('methods','全部方法')}${button('bank','素材与经验')}</div>
     </div></details>`;
 }
@@ -345,9 +365,10 @@ export function initDesk(context){
       if(a==='stageTop3'&&w){
         const stage=b.dataset.stage||w.module;
         stagePanelOpen.set(`${w.id}:${stage}`,true);
-        const top3=recommendMethods({title:w.title,brief:w.brief,module:stage,tier:w.strategy?.tier,pain:w.strategy?.pain,scene:w.strategy?.scene,strictStage:true},3,computeMethodStats(ctx.getState())).map(m=>m.id);
-        await ctx.api('/desk','POST',{action:'stageMethods',id:w.id,stage,methodIds:top3});
-        ctx.toast(`已一键选用「${STAGE_LABELS[stage]||stage}」AI 推荐 Top 3 方法卡`);
+        const slots=recommendStageSlots({title:w.title,brief:w.brief,module:stage,tier:w.strategy?.tier,pain:w.strategy?.pain,scene:w.strategy?.scene},computeMethodStats(ctx.getState()),3);
+        const topIds=[...new Set(slots.map(sl=>sl.candidates[0]?.method?.id).filter(Boolean))];
+        await ctx.api('/desk','POST',{action:'stageMethods',id:w.id,stage,methodIds:topIds});
+        ctx.toast(`已一键选用「${STAGE_LABELS[stage]||stage}」各槽位 AI 推荐 Top 1 方法卡`);
         return await ctx.refresh();
       }
       if(a==='generate'){

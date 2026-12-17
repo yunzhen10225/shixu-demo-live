@@ -19,6 +19,14 @@
 .desk-line{justify-content:space-between;font-size:16px}
 .desk-direction-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:#3d5447;padding:2px 0 4px}
 .desk-stage-methods:first-child{border-top:none;margin-top:0;padding-top:0}
+.desk-slot-grid{display:grid;gap:12px;margin-top:8px}
+.desk-slot-group{border:1px solid #dfe8e2;border-radius:10px;padding:10px 12px;background:#fafcfa}
+.desk-slot-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px dashed #dce6df}
+.desk-slot-head strong{font-size:13px;color:#224732}
+.desk-slot-group .method-pick{max-height:none;overflow:visible}
+.desk-slot-group .method-row{padding:9px 6px}
+.desk-slot-group .method-row:last-child{border-bottom:none}
+.method-reason{margin-top:4px;font-size:12px;color:#27583c;background:#edf6f0;display:inline-block;padding:2px 8px;border-radius:6px}
 .desk-actions{margin-top:10px}
 .desk-actions button,.desk .btn{white-space:normal;height:auto;max-width:100%;line-height:1.5;padding:7px 12px}
 .desk-check{margin-top:14px;padding:12px 14px;border-radius:9px;background:#eef6ee;color:#214933;font-size:13px}

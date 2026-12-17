@@ -1,5 +1,5 @@
 import {checkScript, checkProduction} from './checks.js';
-import {methods,recommendMethods,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
+import {methods,recommendMethods,recommendStageSlots,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
 import {observation,compareOpenings} from './attribution.js';
 import {logScript,record} from './process-log.js';
 
@@ -37,11 +37,16 @@ export function stagePickedMethods(w,module=w.module,state=null) {
   const s=w.strategy||{};
   const allowed=STAGE_METHOD_GROUPS[module];
   if (allowed) {
-    const saved=Array.isArray(s.stageMethods?.[module])
-      ? [...new Set(s.stageMethods[module])].filter(id=>{const m=methods.find(x=>x.id===id);return m&&allowed.includes(m.group);}).slice(0,5)
-      : [];
+    const rawSaved=Array.isArray(s.stageMethods?.[module])&&s.stageMethods[module].length
+      ? s.stageMethods[module]
+      : (Array.isArray(s.methodIds)?s.methodIds:[]);
+    const saved=[...new Set(rawSaved)].filter(id=>{const m=methods.find(x=>x.id===id);return m&&allowed.includes(m.group);}).slice(0,5);
     if (saved.length) return saved;
-    return chooseMethods(w,module,state,3).map(m=>m.id);
+    const stats=state?computeMethodStats(state):null;
+    const slots=recommendStageSlots({title:w.title,brief:w.brief,module,tier:s.tier,pain:s.pain,scene:s.scene},stats,3);
+    const defaults=[...new Set(slots.map(sl=>sl.candidates[0]?.method?.id).filter(Boolean))];
+    if (defaults.length) return defaults;
+    return chooseMethods(w,module,state,2).map(m=>m.id);
   }
   return chooseMethods(w,module,state,5).map(m=>m.id);
 }
