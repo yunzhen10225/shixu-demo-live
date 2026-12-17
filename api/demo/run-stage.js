@@ -733,9 +733,12 @@ async function callGemini({ apiKey, model, systemPrompt, userPrompt, useSearch }
   const resp = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(45000)
   });
-  const data = await resp.json();
+  const rawBody = await resp.text();
+  let data = {};
+  try { data = JSON.parse(rawBody || '{}'); } catch {}
   if (!resp.ok) {
     throw new Error(data.error?.message || `Gemini API 错误 (${resp.status})`);
   }
@@ -766,38 +769,15 @@ async function callOpenAICompat({ apiKey, baseUrl, model, systemPrompt, userProm
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
       ]
-    })
+    }),
+    signal: AbortSignal.timeout(45000)
   });
-  const data = await resp.json();
+  const rawBody = await resp.text();
+  let data = {};
+  try { data = JSON.parse(rawBody || '{}'); } catch {}
   if (!resp.ok) throw new Error(data.error?.message || `LLM API 错误 (${resp.status})`);
   return { text: data.choices?.[0]?.message?.content?.trim() || '', sources: [], webSearchQueries: [] };
 }
-
-export default async function handler(req, res) {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
-
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
-  if (!allowIp(ip)) {
-    return res.status(429).json({ error: '今日体验次数已达上限（20次/天），请明天再试。' });
-  }
-
-  const startedAt = Date.now();
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-  const work = body.work || {};
-  const moduleId = String(work.module || 'needs');
-  const systemPrompt = STAGE_PROMPTS[moduleId] || STAGE_PROMPTS.needs;
-
-  const prevText = Array.isArray(body.previous_results) && body.previous_results.length
-    ? `\n\n【上一阶段已有产出（必须严格承接其中的人群分层、地道原话、购买顾虑、本土实景与 SAB 策略）】\n${body.previous_results.slice(0, 2).map(r => `### ${r.module} (v${r.revision})\n${String(r.report || '').slice(0, 4800)}`).join('\n\n')}`
-    : '';
-
-  const reqs = work.creative_requirements || {};
-  const market = work.market || '美国 (US)';
-  const platform = work.platform || 'TikTok';
-  const durationSeconds = Number(reqs.max_duration_seconds) || 15;
-  const lang = reqs.language || (market.includes('CN') ? 'zh-CN' : market.includes('JP') ? 'ja-JP' : market.includes('KR') ? 'ko-KR' : 'en-US');
-  const useSearch = ['needs', 'breakdown'].includes(moduleId);
 
 function resolveResearchChannels({ productTitle, market, platform }) {
   const text = String(productTitle || '').toLowerCase();
@@ -900,6 +880,78 @@ async function fetchSandbaseRedditPosts({ apiKey, productTitle, market }) {
   }
 }
 
+async function fetchRealScenePhotos(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const photos = [];
+  const pushUnique = item => {
+    if (!item?.thumb || photos.length >= 2) return;
+    if (!photos.some(p => p.thumb === item.thumb)) photos.push(item);
+  };
+
+  try {
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=4`, {
+      headers: { 'User-Agent': 'ShixuWorkspace/1.0' },
+      signal: AbortSignal.timeout(3200)
+    });
+    if (r.ok) {
+      const data = await r.json();
+      for (const item of (data.results || [])) {
+        if (item?.thumbnail && item?.url) {
+          pushUnique({ thumb: item.thumbnail, url: item.foreign_landing_url || item.url, title: item.title || q, source: 'Openverse' });
+        }
+      }
+    }
+  } catch {}
+
+  if (photos.length < 2) {
+    try {
+      const r2 = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json`, {
+        headers: { 'User-Agent': 'ShixuWorkspace/1.0' },
+        signal: AbortSignal.timeout(3200)
+      });
+      if (r2.ok) {
+        const data2 = await r2.json();
+        for (const p of Object.values(data2.query?.pages || {})) {
+          const info = p?.imageinfo?.[0];
+          if (info?.thumburl && /^image\/(jpeg|png|webp)$/i.test(info.mime || '')) {
+            pushUnique({ thumb: info.thumburl, url: info.descriptionurl || info.url || info.thumburl, title: String(p.title || q).replace(/^File:/, ''), source: 'Wikimedia' });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return photos;
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
+
+  const hasByok = Boolean(String(req.headers['x-byok-gemini-key'] || '').trim() || String(req.headers['x-byok-llm-key'] || '').trim());
+  const startedAt = Date.now();
+  let body;
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  } catch {
+    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
+  }
+  const work = body.work || {};
+  const moduleId = String(work.module || 'needs');
+  const systemPrompt = STAGE_PROMPTS[moduleId] || STAGE_PROMPTS.needs;
+
+  const prevText = Array.isArray(body.previous_results) && body.previous_results.length
+    ? `\n\n【上一阶段已有产出（必须严格承接其中的人群分层、地道原话、购买顾虑、本土实景与 SAB 策略）】\n${body.previous_results.slice(0, 2).map(r => `### ${r.module} (v${r.revision})\n${String(r.report || '').slice(0, 4800)}`).join('\n\n')}`
+    : '';
+
+  const reqs = work.creative_requirements || {};
+  const market = work.market || '美国 (US)';
+  const platform = work.platform || 'TikTok';
+  const durationSeconds = Number(reqs.max_duration_seconds) || 15;
+  const lang = reqs.language || (market.includes('CN') ? 'zh-CN' : market.includes('JP') ? 'ja-JP' : market.includes('KR') ? 'ko-KR' : 'en-US');
+  const useSearch = ['needs', 'breakdown'].includes(moduleId);
+
   const routePlan = resolveResearchChannels({ productTitle: work.title || '', market, platform });
   const uc = work.user_choices && typeof work.user_choices === 'object' ? work.user_choices : null;
   const userChoiceBlock = uc && ['script', 'production'].includes(moduleId)
@@ -943,8 +995,13 @@ async function fetchSandbaseRedditPosts({ apiKey, productTitle, market }) {
 
   if (!geminiKey && !llmKey) {
     return res.status(503).json({
-      error: '尚未配置云端大模型 Key。请在 Vercel 项目 Settings → Environment Variables 中添加 GEMINI_API_KEY（或 LLM_API_KEY）并重新部署即可实时运行。'
+      error: '尚未配置云端大模型 Key。请在左侧「API 网关配置」页面填入 Gemini 或备用 LLM Key（或在 Vercel 环境变量配置 GEMINI_API_KEY）即可实时运行。'
     });
+  }
+
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+  if (!hasByok && !allowIp(ip)) {
+    return res.status(429).json({ error: '今日体验次数已达上限（60次/天），可在左侧「API 网关配置」填入自有 Key 或明天再试。' });
   }
 
   try {
@@ -1010,51 +1067,6 @@ async function fetchSandbaseRedditPosts({ apiKey, productTitle, market }) {
     const parsedJson = extractJsonFromText(out.text);
 
     let structured = null;
-async function fetchRealScenePhotos(query) {
-  const q = String(query || '').trim();
-  if (!q) return [];
-  const photos = [];
-  const pushUnique = item => {
-    if (!item?.thumb || photos.length >= 2) return;
-    if (!photos.some(p => p.thumb === item.thumb)) photos.push(item);
-  };
-
-  try {
-    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=4`, {
-      headers: { 'User-Agent': 'ShixuWorkspace/1.0' },
-      signal: AbortSignal.timeout(3200)
-    });
-    if (r.ok) {
-      const data = await r.json();
-      for (const item of (data.results || [])) {
-        if (item?.thumbnail && item?.url) {
-          pushUnique({ thumb: item.thumbnail, url: item.foreign_landing_url || item.url, title: item.title || q, source: 'Openverse' });
-        }
-      }
-    }
-  } catch {}
-
-  if (photos.length < 2) {
-    try {
-      const r2 = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json`, {
-        headers: { 'User-Agent': 'ShixuWorkspace/1.0' },
-        signal: AbortSignal.timeout(3200)
-      });
-      if (r2.ok) {
-        const data2 = await r2.json();
-        for (const p of Object.values(data2.query?.pages || {})) {
-          const info = p?.imageinfo?.[0];
-          if (info?.thumburl && /^image\/(jpeg|png|webp)$/i.test(info.mime || '')) {
-            pushUnique({ thumb: info.thumburl, url: info.descriptionurl || info.url || info.thumburl, title: String(p.title || q).replace(/^File:/, ''), source: 'Wikimedia' });
-          }
-        }
-      }
-    } catch {}
-  }
-
-  return photos;
-}
-
     if (moduleId === 'needs' && parsedJson) {
       structured = normalizeNeedsStructured(parsedJson, {
         market,

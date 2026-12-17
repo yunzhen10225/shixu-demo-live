@@ -9,30 +9,47 @@ function allowVideoIp(ip) {
   return true;
 }
 
-function extractVideoUrl(obj) {
+function extractVideoUrl(obj, allowGenericUrl = false) {
   if (!obj) return '';
   if (typeof obj === 'string') {
-    return /^https?:\/\/.+\.(?:mp4|mov|webm)(?:\?.*)?$/i.test(obj) ? obj : '';
+    if (!/^https?:\/\//i.test(obj)) return '';
+    if (/api\.sandbase\.ai\/v1\/runs\//i.test(obj)) return '';
+    return (allowGenericUrl || /\.(?:mp4|mov|webm)(?:\?.*)?$/i.test(obj)) ? obj : '';
   }
   if (Array.isArray(obj)) {
     for (const item of obj) {
-      const u = extractVideoUrl(item);
+      const u = extractVideoUrl(item, allowGenericUrl);
       if (u) return u;
     }
     return '';
   }
   if (typeof obj === 'object') {
-    for (const k of ['video_url', 'url', 'video', 'output_url', 'mp4_url', 'media_url']) {
-      if (typeof obj[k] === 'string' && /^https?:\/\//i.test(obj[k])) return obj[k];
-      const nested = extractVideoUrl(obj[k]);
-      if (nested) return nested;
+    for (const k of ['video_url', 'video', 'output_url', 'mp4_url', 'media_url']) {
+      const u = extractVideoUrl(obj[k], true);
+      if (u) return u;
     }
-    for (const v of Object.values(obj)) {
-      const nested = extractVideoUrl(v);
+    if (allowGenericUrl && typeof obj.url === 'string') {
+      const u = extractVideoUrl(obj.url, true);
+      if (u) return u;
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (['input', 'urls', 'request', 'error'].includes(k)) continue;
+      const nested = extractVideoUrl(v, false);
       if (nested) return nested;
     }
   }
   return '';
+}
+
+function resolveRunVideoUrl(data, status) {
+  if (/^(queued|pending|running|processing|starting|in_progress)$/i.test(String(status || ''))) {
+    return '';
+  }
+  const output = data?.output ?? data?.data?.output;
+  if (output !== undefined && output !== null) {
+    return extractVideoUrl(output, true);
+  }
+  return extractVideoUrl(data, false);
 }
 
 async function uploadDataUrlToSandbase(apiKey, dataUrl) {
@@ -72,12 +89,14 @@ export default async function handler(req, res) {
         headers: { 'authorization': `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(15000)
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data = {};
+      try { data = JSON.parse(rawText || '{}'); } catch {}
       if (!resp.ok) {
         return res.status(resp.status).json({ error: data?.error?.message || `查询生视频状态失败 (${resp.status})` });
       }
       const status = String(data?.status || data?.data?.status || 'running').toLowerCase();
-      const videoUrl = extractVideoUrl(data?.output ?? data?.data?.output ?? data);
+      const videoUrl = resolveRunVideoUrl(data, status);
       return res.status(200).json({
         ok: true,
         runId,
@@ -92,12 +111,12 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
-  if (!allowVideoIp(ip)) {
-    return res.status(429).json({ error: '今日云端生视频体验次数已达上限（4条/天），请明天再试。' });
+  let body;
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  } catch {
+    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
   }
-
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const prompt = String(body.prompt || 'Natural handheld smartphone UGC video, smooth subtle camera motion showing the product clearly in authentic daily life lighting.').trim();
   const duration = [4, 5, 6, 8, 10].includes(Number(body.duration)) ? Number(body.duration) : 5;
   const aspectRatio = String(body.aspect_ratio || '9:16');
@@ -105,6 +124,12 @@ export default async function handler(req, res) {
 
   if (!imageUrl) {
     return res.status(400).json({ error: '请先合成或提供一张首帧参考图再生成视频。' });
+  }
+
+  const byokSandbase = String(req.headers['x-byok-sandbase-key'] || '').trim();
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+  if (!byokSandbase && !allowVideoIp(ip)) {
+    return res.status(429).json({ error: '今日云端生视频体验次数已达上限（4条/天），可在左侧「API 网关配置」填入自有 SandBase Key 或明天再试。' });
   }
 
   try {
@@ -137,13 +162,15 @@ export default async function handler(req, res) {
       }),
       signal: AbortSignal.timeout(25000)
     });
-    const data = await resp.json();
+    const rawText = await resp.text();
+    let data = {};
+    try { data = JSON.parse(rawText || '{}'); } catch {}
     if (!resp.ok) {
       return res.status(resp.status).json({ error: data?.error?.message || data?.message || `Seedance 视频提交失败 (${resp.status})` });
     }
     const runId = data?.id || data?.run_id || data?.data?.id || '';
     const status = String(data?.status || data?.data?.status || 'queued').toLowerCase();
-    const videoUrl = extractVideoUrl(data?.output ?? data?.data?.output ?? data);
+    const videoUrl = resolveRunVideoUrl(data, status);
 
     return res.status(200).json({
       ok: true,
@@ -156,3 +183,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: `云端图生视频提交失败：${err.message}` });
   }
 }
+
+export { extractVideoUrl, resolveRunVideoUrl };

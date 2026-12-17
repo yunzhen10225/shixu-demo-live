@@ -19,9 +19,67 @@ function allowIp(ip) {
   const day = new Date().toISOString().slice(0, 10);
   const key = `${ip}:${day}`;
   const count = rateBucket.get(key) || 0;
-  if (count >= 12) return false;
+  if (count >= 40) return false;
   rateBucket.set(key, count + 1);
   return true;
+}
+
+function safeParseBody(rawBody) {
+  if (rawBody && typeof rawBody === 'object') return rawBody;
+  if (typeof rawBody === 'string') {
+    const trimmed = rawBody.trim();
+    if (!trimmed) return {};
+    return JSON.parse(trimmed);
+  }
+  return {};
+}
+
+function safeExtractJson(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return null;
+  try { return JSON.parse(text); } catch {}
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence?.[1]) {
+    try { return JSON.parse(fence[1].trim()); } catch {}
+  }
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try { return JSON.parse(text.slice(start, end + 1)); } catch {}
+  }
+  return null;
+}
+
+function normalizeEvalResult(parsed) {
+  if (!parsed || typeof parsed !== 'object' || !parsed.dimensions || typeof parsed.dimensions !== 'object') {
+    return null;
+  }
+  const dimensions = {};
+  let total = 0;
+  let validDims = 0;
+  for (const [k, w] of Object.entries(WEIGHTS)) {
+    const raw = parsed.dimensions[k];
+    if (raw && typeof raw === 'object' && Number.isFinite(Number(raw.score))) {
+      validDims++;
+    }
+    const clamped = Math.max(0, Math.min(5, Math.round(Number(raw?.score ?? 3))));
+    const conf = ['high', 'medium', 'low'].includes(String(raw?.confidence || '').toLowerCase())
+      ? String(raw.confidence).toLowerCase()
+      : 'medium';
+    dimensions[k] = {
+      score: clamped,
+      confidence: conf,
+      reason: String(raw?.reason || '模型未补充该维度说明。').trim()
+    };
+    total += (clamped / 5) * w;
+  }
+  if (validDims === 0) return null;
+  return {
+    total: Math.round(total * 100) / 100,
+    dimensions,
+    contaminated: Boolean(parsed.contaminated),
+    refusal: String(parsed.refusal || '')
+  };
 }
 
 function deterministicSandboxScore(scriptText) {
@@ -92,7 +150,12 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
   const startedAt = Date.now();
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let body;
+  try {
+    body = safeParseBody(req.body);
+  } catch {
+    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
+  }
   const script = String(body.script || '').trim();
   const title = String(body.title || '未命名脚本').slice(0, 120);
 
@@ -130,8 +193,11 @@ export default async function handler(req, res) {
     rulesText
   ].filter(Boolean).join('\n');
 
+  const hasByok = Boolean(String(req.headers['x-byok-gemini-key'] || '').trim() || String(req.headers['x-byok-llm-key'] || '').trim());
+  const canCallLive = (geminiKey || apiKey) ? (hasByok || allowIp(ip)) : false;
+
   // 2A. Prefer Gemini clean-context evaluator (tools explicitly disabled, with multi-model 429 fallback)
-  if (geminiKey && allowIp(ip)) {
+  if (geminiKey && canCallLive) {
     const gModels = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
     for (const gModel of gModels) {
       try {
@@ -142,39 +208,34 @@ export default async function handler(req, res) {
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: 'user', parts: [{ text: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }] }],
             generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-          })
+          }),
+          signal: AbortSignal.timeout(25000)
         });
         if (upstream.ok) {
           const data = await upstream.json();
-          const content = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('') || '{}';
-          const parsed = JSON.parse(content);
-          let total = 0;
-          for (const [k, w] of Object.entries(WEIGHTS)) {
-            const s = Number(parsed.dimensions?.[k]?.score ?? 3);
-            total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
+          const content = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('') || '{}';
+          const normalized = normalizeEvalResult(safeExtractJson(content));
+          if (normalized) {
+            return res.status(200).json({
+              mode: 'live_llm',
+              model: gModel,
+              latency_ms: Date.now() - startedAt,
+              usage: data.usageMetadata || null,
+              rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
+              script_sha256: scriptSha,
+              tool_events_observed: 0,
+              ...normalized,
+              weights: WEIGHTS,
+              labels: DIM_LABELS
+            });
           }
-          return res.status(200).json({
-            mode: 'live_llm',
-            model: gModel,
-            latency_ms: Date.now() - startedAt,
-            usage: data.usageMetadata || null,
-            rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
-            script_sha256: scriptSha,
-            tool_events_observed: 0,
-            total: Math.round(total * 100) / 100,
-            dimensions: parsed.dimensions,
-            contaminated: Boolean(parsed.contaminated),
-            refusal: String(parsed.refusal || ''),
-            weights: WEIGHTS,
-            labels: DIM_LABELS
-          });
         }
       } catch {}
     }
   }
 
   // 2B. If LLM_API_KEY (OpenAI/DeepSeek compatible) is configured
-  if (apiKey && allowIp(ip)) {
+  if (apiKey && canCallLive) {
     try {
       const upstream = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
@@ -190,33 +251,28 @@ export default async function handler(req, res) {
             { role: 'system', content: systemPrompt },
             { role: 'user', content: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }
           ]
-        })
+        }),
+        signal: AbortSignal.timeout(25000)
       });
 
       if (upstream.ok) {
         const data = await upstream.json();
         const content = data.choices?.[0]?.message?.content || '{}';
-        const parsed = JSON.parse(content);
-        let total = 0;
-        for (const [k, w] of Object.entries(WEIGHTS)) {
-          const s = Number(parsed.dimensions?.[k]?.score ?? 3);
-          total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
+        const normalized = normalizeEvalResult(safeExtractJson(content));
+        if (normalized) {
+          return res.status(200).json({
+            mode: 'live_llm',
+            model,
+            latency_ms: Date.now() - startedAt,
+            usage: data.usage || null,
+            rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
+            script_sha256: scriptSha,
+            tool_events_observed: 0,
+            ...normalized,
+            weights: WEIGHTS,
+            labels: DIM_LABELS
+          });
         }
-        return res.status(200).json({
-          mode: 'live_llm',
-          model,
-          latency_ms: Date.now() - startedAt,
-          usage: data.usage || null,
-          rubric_version: 'product-ad-diagnostic-v0-cloud',
-          script_sha256: scriptSha,
-          tool_events_observed: 0,
-          total: Math.round(total * 100) / 100,
-          dimensions: parsed.dimensions,
-          contaminated: Boolean(parsed.contaminated),
-          refusal: String(parsed.refusal || ''),
-          weights: WEIGHTS,
-          labels: DIM_LABELS
-        });
       }
     } catch {
       // Fall back gracefully to deterministic sandbox evaluation

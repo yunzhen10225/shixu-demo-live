@@ -6,9 +6,7 @@
   "description": "拾序 · AI Native 出海短视频内容协同与隔离盲评工作台（云端免登录 Demo）",
   "scripts": {
     "export:local": "node --disable-warning=ExperimentalWarning scripts/export-demo.mjs",
-    "dev": "node scripts/dev-server.mjs"
-  },
-  "dependencies": {
-    "@vercel/functions": "^4.0.1"
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node scripts/test-api.mjs"
   }
 }

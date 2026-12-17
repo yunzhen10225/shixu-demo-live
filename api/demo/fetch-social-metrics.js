@@ -19,10 +19,23 @@ function pickNum(...vals) {
 }
 
 function detectPlatform(url) {
-  const u = String(url || '').toLowerCase();
-  if (u.includes('tiktok.com')) return 'tiktok';
-  if (u.includes('instagram.com') || u.includes('instagr.am')) return 'instagram';
-  return null;
+  try {
+    const host = new URL(String(url || '').trim()).hostname.toLowerCase();
+    if (/(^|\.)tiktok\.com$/i.test(host)) return 'tiktok';
+    if (/(^|\.)(instagram\.com|instagr\.am)$/i.test(host)) return 'instagram';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parsePublishedAt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  const dt = Number.isFinite(num)
+    ? new Date(num * (num > 1e12 ? 1 : 1000))
+    : new Date(String(val));
+  return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
 }
 
 function extractVideoIdFromUrl(url, platform) {
@@ -54,7 +67,9 @@ async function fetchViaSandbase({ apiKey, url, platform }) {
     body: JSON.stringify({ model, input }),
     signal: AbortSignal.timeout(20000)
   });
-  const raw = await resp.json();
+  const rawText = await resp.text();
+  let raw = {};
+  try { raw = JSON.parse(rawText || '{}'); } catch {}
   if (!resp.ok) {
     throw new Error(raw?.error?.message || raw?.message || `SandBase 接口返回 ${resp.status}`);
   }
@@ -77,7 +92,7 @@ async function fetchViaSandbase({ apiKey, url, platform }) {
   const author = item.author?.unique_id || item.author?.nickname || item.owner?.username || '';
   const desc = String(item.desc || item.title || item.edge_media_to_caption?.edges?.[0]?.node?.text || '').replace(/\s+/g, ' ').trim();
   const createdTs = item.create_time || item.createTime || item.taken_at_timestamp || item.taken_at;
-  const publishedAt = createdTs ? new Date(Number(createdTs) * (Number(createdTs) > 1e12 ? 1 : 1000)).toISOString() : null;
+  const publishedAt = parsePublishedAt(createdTs);
 
   return {
     mode: 'sandbase_live',
@@ -117,12 +132,13 @@ export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
-  if (!allowSocialIp(ip)) {
-    return res.status(429).json({ error: '今日链接回流次数已达上限（40次/天），请明天再试。' });
+  const byokSandbase = String(req.headers['x-byok-sandbase-key'] || '').trim();
+  let body;
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  } catch {
+    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
   }
-
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const url = String(body.url || '').trim();
   if (!/^https?:\/\/\S+/i.test(url)) {
     return res.status(400).json({ error: '请输入有效的 TikTok 或 Instagram 视频链接（以 https:// 开头）。' });
@@ -132,7 +148,17 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: '目前仅支持 TikTok（tiktok.com）与 Instagram（instagram.com）公开视频链接。' });
   }
 
-  const sandbaseKey = String(req.headers['x-byok-sandbase-key'] || '').trim() || process.env.SANDBASE_API_KEY;
+  const sandbaseKey = byokSandbase || process.env.SANDBASE_API_KEY;
+  if (!sandbaseKey && platform === 'instagram') {
+    return res.status(503).json({
+      error: 'Instagram 数据自动回流需要 SandBase Key（$0.002/次），请在左侧「API 网关配置」填入 SandBase Key（或在 Vercel 环境变量配置 SANDBASE_API_KEY）。'
+    });
+  }
+
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+  if (!byokSandbase && !allowSocialIp(ip)) {
+    return res.status(429).json({ error: '今日链接回流次数已达上限（40次/天），可在左侧「API 网关配置」填入自有 SandBase Key 或明天再试。' });
+  }
   try {
     let info = null;
     if (sandbaseKey) {
@@ -141,7 +167,7 @@ export default async function handler(req, res) {
       info = await fetchTikTokOembed(url);
     } else {
       return res.status(503).json({
-        error: 'Instagram 数据自动回流需要在 Vercel 环境变量中配置 SANDBASE_API_KEY（$0.002/次）。'
+        error: 'Instagram 数据自动回流需要 SandBase Key（$0.002/次），请在左侧「API 网关配置」填入 SandBase Key（或在 Vercel 环境变量配置 SANDBASE_API_KEY）。'
       });
     }
 
@@ -184,3 +210,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: `链接数据回流失败：${err.message}` });
   }
 }
+
+export { detectPlatform, parsePublishedAt };

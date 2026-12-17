@@ -60,13 +60,23 @@
           }
           const seed = await seedPromise;
           if (seed) {
+            const deletedWorks = new Set(Array.isArray(stateCache.deleted_work_ids) ? stateCache.deleted_work_ids : []);
             const wIds = new Set((stateCache.works || []).map(x => x.id));
             const rIds = new Set((stateCache.results || []).map(x => x.id));
+            const aIds = new Set((stateCache.assets || []).map(x => x.id));
             for (const sw of (seed.works || [])) {
-              if (!wIds.has(sw.id)) { stateCache.works.push(structuredClone(sw)); wIds.add(sw.id); healed = true; }
+              if (!wIds.has(sw.id) && !deletedWorks.has(sw.id)) { stateCache.works.push(structuredClone(sw)); wIds.add(sw.id); healed = true; }
             }
             for (const sr of (seed.results || [])) {
-              if (!rIds.has(sr.id)) { stateCache.results.push(structuredClone(sr)); rIds.add(sr.id); healed = true; }
+              if (!rIds.has(sr.id) && !deletedWorks.has(sr.workId)) { stateCache.results.push(structuredClone(sr)); rIds.add(sr.id); healed = true; }
+            }
+            stateCache.assets = Array.isArray(stateCache.assets) ? stateCache.assets : [];
+            for (const sa of (seed.assets || [])) {
+              if (!aIds.has(sa.id)) { stateCache.assets.push(structuredClone(sa)); aIds.add(sa.id); healed = true; }
+            }
+            if (seed.demo_meta?.asset_file_map) {
+              stateCache.demo_meta = stateCache.demo_meta || {};
+              stateCache.demo_meta.asset_file_map = { ...seed.demo_meta.asset_file_map, ...(stateCache.demo_meta.asset_file_map || {}) };
             }
           }
         } catch {}
@@ -113,7 +123,23 @@
               }
             }
           }
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+          if (Array.isArray(slim.works)) {
+            for (const w of slim.works) {
+              if (Array.isArray(w.generated_frames) && w.generated_frames.length > 1) {
+                w.generated_frames = w.generated_frames.slice(0, 1);
+              }
+            }
+          }
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+          } catch {
+            if (Array.isArray(slim.works)) {
+              for (const w of slim.works) {
+                if (Array.isArray(w.generated_frames)) delete w.generated_frames;
+              }
+            }
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+          }
         }
       } catch {}
     }
@@ -323,8 +349,8 @@
           module: runModule,
           revision: work.revision || 1,
           status: 'ready',
-          summary: '本轮云端 AI 未完成（请检查 Vercel GEMINI_API_KEY 配置）',
-          report: `## 执行提示\n\n${err.message}\n\n请在 Vercel 项目 \`Settings → Environment Variables\` 中配置 \`GEMINI_API_KEY\` 并重新部署后，点击「运行本轮」即可真实联网运行。`,
+          summary: '本轮云端 AI 未完成（请检查 API 网关配置或 Vercel 环境变量）',
+          report: `## 执行提示\n\n${err.message}\n\n请在左侧「API 网关配置」页面填入 Gemini / 备用 LLM Key（或在 Vercel 项目 \`Settings → Environment Variables\` 配置 \`GEMINI_API_KEY\`）后，点击「运行本轮」即可真实联网运行。`,
           next: '配置 Key 后点击「运行本轮」重试。',
           created_at: new Date().toISOString()
         });
@@ -392,6 +418,7 @@
       state.works = (state.works || []).filter(x => x.id !== id);
       state.results = (state.results || []).filter(r => r.workId !== id);
       state.cards = (state.cards || []).filter(c => c.workId !== id);
+      state.deleted_work_ids = [...new Set([...(Array.isArray(state.deleted_work_ids) ? state.deleted_work_ids : []), id])];
       saveState(true);
       return jsonResp({ ok: true, deleted: id });
     }
@@ -495,10 +522,11 @@
     }
 
     if (path === '/api/gateway-config' && method === 'POST') {
+      const numOr = (val, fallback) => (val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val))) ? Number(val) : fallback;
       state.api_gateway_config = {
-        text_daily_cap: Math.max(1, Number(body.text_daily_cap || 60)),
-        image_daily_cap: Math.max(0, Number(body.image_daily_cap || 20)),
-        video_daily_cap: Math.max(0, Number(body.video_daily_cap || 4)),
+        text_daily_cap: Math.max(1, numOr(body.text_daily_cap, 60)),
+        image_daily_cap: Math.max(0, numOr(body.image_daily_cap, 20)),
+        video_daily_cap: Math.max(0, numOr(body.video_daily_cap, 4)),
         over_quota_action: String(body.over_quota_action || 'feishu_approval'),
         failover_mode: String(body.failover_mode || 'auto_fallback'),
         updated_at: new Date().toISOString()

@@ -49,7 +49,9 @@ async function callGeminiImage({ apiKey, model, parts }) {
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(45000)
   });
-  const data = await resp.json();
+  const rawBody = await resp.text();
+  let data = {};
+  try { data = JSON.parse(rawBody || '{}'); } catch {}
   if (!resp.ok) {
     const err = new Error(data.error?.message || `Gemini 生图接口错误 (${resp.status})`);
     err.status = resp.status;
@@ -78,18 +80,24 @@ export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
-  if (!allowFrameIp(ip)) {
-    return res.status(429).json({ error: '今日首帧合成次数已达上限（8张/天），请明天再试。' });
-  }
-
-  const apiKey = String(req.headers['x-byok-gemini-key'] || '').trim() || process.env.GEMINI_API_KEY;
+  const byokGemini = String(req.headers['x-byok-gemini-key'] || '').trim();
+  const apiKey = byokGemini || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(503).json({ error: '尚未配置 GEMINI_API_KEY，请在 Vercel 环境变量中配置后重试。' });
+    return res.status(503).json({ error: '尚未配置 GEMINI_API_KEY，请在左侧「API 网关配置」页面填入 Gemini Key（或在 Vercel 环境变量配置）后重试。' });
   }
 
   const startedAt = Date.now();
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let body;
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  } catch {
+    return res.status(400).json({ error: '请求体 JSON 格式无效。' });
+  }
+
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+  if (!byokGemini && !allowFrameIp(ip)) {
+    return res.status(429).json({ error: '今日首帧合成次数已达上限（20张/天），可在左侧「API 网关配置」填入自有 Gemini Key 或明天再试。' });
+  }
   const productTitle = String(body.productTitle || 'Consumer Product').trim();
   const market = String(body.market || 'United States').trim();
   const sceneName = String(body.sceneName || 'Authentic daily life scene').trim();
@@ -138,7 +146,8 @@ export default async function handler(req, res) {
         break;
       } catch (e) {
         lastErr = e;
-        if (!/404|not found|not supported|unavailable/i.test(String(e.message || ''))) {
+        const canFallback = [404, 429, 503].includes(Number(e.status)) || /404|429|503|quota|rate|exhausted|not found|not supported|unavailable/i.test(String(e.message || ''));
+        if (!canFallback) {
           throw e;
         }
       }
