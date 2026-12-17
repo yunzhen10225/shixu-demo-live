@@ -78,9 +78,11 @@ const markup=`<div class="page-title"><div><h1>拆解与复刻</h1><p id="rm-wor
     </div>
     <details id="rm-direction"><summary>预览复刻提示词</summary><p></p></details>
     <div class="rm-actions">
-      <button class="btn primary" id="rm-local">在本机准备方案</button>
+      <button class="btn primary" id="rm-cloud">☁️ 云端生成 5s 试片</button>
+      <button class="btn" id="rm-local">在本机准备方案</button>
       <button class="btn" id="rm-export">导出 Hypit 工程</button>
     </div>
+    <div id="rm-cloud-out" hidden style="margin-top:10px"></div>
     <small id="rm-reason"></small>
     <p id="rm-status" role="status" aria-live="polite"></p>
     <small class="rm-privacy">本机准备需启动拾序桌面版。准备和导出均不扣费，生成前另行确认。<button type="button" class="small-link" data-route="models">模型与用量</button></small>
@@ -324,6 +326,44 @@ export function createRemake({esc,assets,assetFileUrl,workForm,onRecord}){
     if(work?.id)onRecord?.({work_id:work.id,title,note,
       detail:[source?.name,plan.start+'–'+plan.end+' 秒',plan.goal].filter(Boolean).join(' · ')});
   }
+  $('cloud').onclick=async()=>{
+    video.pause();
+    const plan=getPlan();
+    let imageUrl='';
+    if(refs.product){
+      imageUrl=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||''));fr.onerror=()=>rej(new Error('读取商品图失败'));fr.readAsDataURL(refs.product);});
+    }else if(video.readyState>=2&&video.videoWidth){
+      const c=document.createElement('canvas');c.width=Math.min(720,video.videoWidth);c.height=Math.round(c.width*(video.videoHeight/video.videoWidth));
+      c.getContext('2d').drawImage(video,0,0,c.width,c.height);
+      imageUrl=c.toDataURL('image/jpeg',0.85);
+    }
+    if(!imageUrl)return status('请先上传商品图，或拖入一段参考视频后再点云端生成试片。',true);
+    sending=true;busy(true);status('正在提交 Seedance 2.0 Mini 云端生视频…',false,true);
+    try{
+      const resp=await fetch('/api/demo/generate-video',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({imageUrl,prompt:plan.prompt||plan.goal||'Natural handheld UGC product video',duration:5,aspect_ratio:'9:16'})});
+      const txt=await resp.text();let data={};try{data=JSON.parse(txt)}catch{throw new Error(`云端生视频接口异常 (${resp.status})`)}
+      if(!resp.ok)throw new Error(data.error||'云端提交失败');
+      let videoUrl=data.videoUrl||'';
+      if(!videoUrl&&data.runId){
+        for(let i=0;i<24;i++){
+          status(`云端 Seedance 渲染中（已等待 ${(i+1)*5}s）…`,false,true);
+          await new Promise(r=>setTimeout(r,5000));
+          const pr=await fetch(`/api/demo/generate-video?runId=${encodeURIComponent(data.runId)}`);
+          const pt=await pr.text();let pd={};try{pd=JSON.parse(pt)}catch{throw new Error(`查询进度异常 (${pr.status})`)}
+          if(!pr.ok)throw new Error(pd.error||'查询进度失败');
+          if(pd.videoUrl){videoUrl=pd.videoUrl;break;}
+          if(/fail|error|cancel/i.test(pd.status||''))throw new Error(pd.error||'云端渲染失败');
+        }
+      }
+      if(!videoUrl)throw new Error('视频仍在渲染队列中，请稍后重试。');
+      const out=$('cloud-out');
+      out.hidden=false;
+      out.innerHTML=`<video controls playsinline style="width:100%;max-height:300px;border-radius:8px;background:#111;display:block" src="${esc(videoUrl)}"></video><p style="margin:6px 0 0"><a class="btn small" href="${esc(videoUrl)}" target="_blank" rel="noopener noreferrer" download>⬇ 下载云端 MP4 试片</a></p>`;
+      rememberPlan('云端生成 5s 试片',plan,videoUrl);
+      status('云端 5s 试片已生成，可直接播放或下载。');
+    }catch(error){status(error.message,true)}
+    finally{sending=false;busy(false)}
+  };
   $('local').onclick=()=>{
     video.pause();
     sending=true;

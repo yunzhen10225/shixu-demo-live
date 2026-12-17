@@ -1,7 +1,20 @@
 import {usageSummary} from './usage-summary.js';
 
 const root='shixu:meter:1:';
+const BYOK_KEY='shixu_byok_keys_v1';
 const request=window.fetch.bind(window);
+export const byokKeys=()=>{try{return JSON.parse(localStorage.getItem(BYOK_KEY)||'{}')||{}}catch{return {}}};
+export const setByokKeys=next=>{try{localStorage.setItem(BYOK_KEY,JSON.stringify(next||{}))}catch{}};
+export const clearByokKeys=()=>{try{localStorage.removeItem(BYOK_KEY)}catch{}};
+export function attachByokHeaders(headers){
+  const k=byokKeys();
+  if(k.gemini_key)headers.set('x-byok-gemini-key',k.gemini_key);
+  if(k.sandbase_key)headers.set('x-byok-sandbase-key',k.sandbase_key);
+  if(k.llm_key)headers.set('x-byok-llm-key',k.llm_key);
+  if(k.llm_base_url)headers.set('x-byok-llm-base-url',k.llm_base_url);
+  if(k.llm_model)headers.set('x-byok-llm-model',k.llm_model);
+  return headers;
+}
 let access='',session=0;
 const keyFor=id=>root+'entry:'+id;
 export const currentMonth=()=>usageSummary([]).month;
@@ -52,6 +65,10 @@ function receiptOf(body){
 }
 export async function modelRequest(input,init={}){
   const u=new URL(typeof input==='string'?input:input.url,location.origin);
+  if(u.origin===location.origin&&u.pathname.startsWith('/api/demo/')&&!Object.hasOwn(endpoints,u.pathname)){
+    const headers=attachByokHeaders(new Headers(init.headers));
+    return request(input,{...init,headers,redirect:'error'});
+  }
   if(u.origin!==location.origin||!Object.hasOwn(endpoints,u.pathname)||init.method!=='POST')return request(input,init);
   const service=endpoints[u.pathname],options=settings(),credential=access;
   if(!credential){
@@ -59,7 +76,7 @@ export async function modelRequest(input,init={}){
     if(options.limit!=null&&listEntries(currentMonth()).filter(x=>x.status!=='cancelled').length>=options.limit)
       return blocked('本浏览器已达到月度调用上限。请在「模型与用量」中调整。');
   }
-  const headers=new Headers(init.headers);
+  const headers=attachByokHeaders(new Headers(init.headers));
   if(credential)headers.set('authorization','Bearer '+credential);
   const resp=await request(input,{...init,headers,redirect:'error'});
   if(credential){

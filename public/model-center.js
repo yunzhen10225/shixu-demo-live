@@ -1,4 +1,4 @@
-import {account,currentMonth,disconnect,signedIn,settings,setSettings,listEntries,saveEntry,services} from './model-access.js';
+import {account,currentMonth,disconnect,signedIn,settings,setSettings,listEntries,saveEntry,services,byokKeys,setByokKeys,clearByokKeys} from './model-access.js';
 import {usageSummary} from './usage-summary.js';
 
 const currency=x=>Number.isSafeInteger(x)?'¥'+(x/100).toFixed(2):'—';
@@ -51,9 +51,24 @@ export function createCenter({esc,icon,modal,toast,getState}){
     return `<tr><td><div class="mc-desc"><i>${icon(icons[k])}</i><div><b>${name}</b><small>${descriptions[k]}</small></div></div></td>
       <td>${esc(item.model||'—')}${accountInfo}</td><td>${status(label,label==='已配置')}</td><td>${item.local?'—':val}</td>${isAdmin()?'<td>'+currency(t.costFen)+'</td>':''}<td>${go}</td></tr>`;
   }).join('');
+  const k=byokKeys();
+  const byokCard=`<section class="surface mc-panel"><div class="between"><h2>🔑 网页直连填 Key（免登录 · 填完立刻生效）</h2><small>仅存于当前浏览器本地，留空则走服务端默认 Key</small></div>
+   <form id="mc-byok-form" class="stack" style="margin-top:12px">
+    <div class="form-grid">
+     <label class="field">Google Gemini Key（调研 / 脚本 / 盲评 / 首帧生图）<input name="gemini_key" type="password" autocomplete="off" value="${esc(k.gemini_key||'')}" placeholder="AIza...（留空走服务端默认）"></label>
+     <label class="field">SandBase Key（TikTok/IG 回流 + Reddit + Seedance 生视频）<input name="sandbase_key" type="password" autocomplete="off" value="${esc(k.sandbase_key||'')}" placeholder="sb_...（1 个 Key 解锁社媒回流与生视频）"></label>
+    </div>
+    <div class="form-grid">
+     <label class="field">备用大模型 Key（DeepSeek / OpenAI 兼容 · 429 自动容灾）<input name="llm_key" type="password" autocomplete="off" value="${esc(k.llm_key||'')}" placeholder="sk-...（选填）"></label>
+     <label class="field">备用模型名与接口（选填）<input name="llm_model" value="${esc(k.llm_model||'deepseek-chat')}" placeholder="deepseek-chat"></label>
+    </div>
+    <label class="field">备用接口 Base URL（选填）<input name="llm_base_url" value="${esc(k.llm_base_url||'https://api.deepseek.com/v1')}" placeholder="https://api.deepseek.com/v1"></label>
+    <div class="actions"><button type="submit" class="btn primary small">💾 保存 Key 并立即生效</button><button type="button" class="btn small danger" data-center="clear-byok">清空本地 Key</button></div>
+   </form></section>`;
   return `<section class="surface mc-panel"><div class="between"><h2>服务连接</h2>${action('refresh','刷新状态')}</div>
    ${table(['用途',isAdmin()?'默认模型与计费账号':'默认模型','接入状态',isGuest()?'当月记录':isAdmin()?'单次预留':'单次用量',...(isAdmin()?['已登记实付']:[]),'操作'],rows)}
    <p class="mc-note">已配置表示服务端已设置凭据。实际调用请查看用量明细。${isGuest()?'暂停及次数限制仅在此浏览器生效。':''}</p></section>
+   ${byokCard}
    <div class="mc-links"><button data-route="settings" data-section="feishu">${icon('link')}<span><b>飞书连接</b><small>打开机器人私聊或查看企业回调</small></span>${icon('right')}</button>
    <a href="http://127.0.0.1:8765/?models=1" target="_blank" rel="noopener noreferrer">${icon('device')}<span><b>本机模型管理</b><small>查看本机视频、配音与转写记录</small></span>${icon('right')}</a></div>`;
  }
@@ -119,6 +134,7 @@ export function createCenter({esc,icon,modal,toast,getState}){
    };
  }
  async function handle(key){
+   if(key==='clear-byok'){clearByokKeys();toast('已清空浏览器本地 Key，恢复走服务端默认配置');draw();return}
    if(key==='exit'){disconnect();data=null;root.replaceChildren();tab='service';month=currentMonth();return fetchData()}
    if(key==='refresh')return fetchData();
    const [kind,id]=key.split('-');
@@ -162,6 +178,20 @@ export function createCenter({esc,icon,modal,toast,getState}){
      });
    }
  }
+ root.addEventListener('submit',e=>{
+   if(e.target.id!=='mc-byok-form')return;
+   e.preventDefault();
+   const fd=new FormData(e.target);
+   setByokKeys({
+     gemini_key:String(fd.get('gemini_key')||'').trim(),
+     sandbase_key:String(fd.get('sandbase_key')||'').trim(),
+     llm_key:String(fd.get('llm_key')||'').trim(),
+     llm_model:String(fd.get('llm_model')||'').trim(),
+     llm_base_url:String(fd.get('llm_base_url')||'').trim()
+   });
+   toast('已保存 API Key，后续调用将立刻生效');
+   draw();
+ });
  root.addEventListener('click',e=>{
    const button=e.target.closest('[data-center]');
    if(button)handle(button.dataset.center).catch(failed);
