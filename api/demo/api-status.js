@@ -10,16 +10,31 @@ export default async function handler(req, res) {
   const hasLlm = byokLlm || Boolean(process.env.LLM_API_KEY);
   const hasSandbase = byokSandbase || Boolean(process.env.SANDBASE_API_KEY);
 
+  const apiKey = String(req.headers['x-byok-gemini-key'] || '').trim() || process.env.GEMINI_API_KEY;
+  let availableModels;
+  if (req.query?.probe === 'models' && apiKey) {
+    try {
+      const mr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      const mj = await mr.json().catch(() => ({}));
+      availableModels = Array.isArray(mj.models)
+        ? mj.models.filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent')).map(m => String(m.name || '').replace(/^models\//, '')).filter(Boolean).slice(0, 30)
+        : [];
+    } catch {
+      availableModels = [];
+    }
+  }
+
   return res.status(200).json({
     ok: true,
     checked_at: new Date().toISOString(),
+    ...(availableModels ? { available_gemini_models: availableModels } : {}),
     channels: {
       gemini: {
         configured: hasGemini,
         source: byokGemini ? 'byok' : (process.env.GEMINI_API_KEY ? 'server' : 'none'),
         env_var: 'GEMINI_API_KEY',
-        primary_model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-        fallbacks: ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-3.5-flash-lite'],
+        primary_model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+        fallbacks: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview'],
         image_model: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
         daily_cap: { text: 60, image: 20 }
       },

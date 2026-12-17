@@ -362,8 +362,9 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
         const payload={...prepare(state,work), team_rules:(state.team_rules||[]).slice(0,8)};
         const retryPlan = [
           { delay: 0, model: '' },
-          { delay: 1200, model: 'gemini-2.5-flash-lite' },
-          { delay: 1800, model: 'gemini-2.0-flash' }
+          { delay: 1200, model: 'gemini-3.6-flash' },
+          { delay: 1800, model: 'gemini-3.8-flash' },
+          { delay: 2200, model: 'gemini-3-flash-preview' }
         ];
         let resp, data;
         for (let tryIdx = 0; tryIdx < retryPlan.length; tryIdx++) {
