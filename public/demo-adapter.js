@@ -360,26 +360,33 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       saveState(true);
       try {
         const payload={...prepare(state,work), team_rules:(state.team_rules||[]).slice(0,8)};
-        const retryDelays = [0, 2000, 3500];
+        const retryPlan = [
+          { delay: 0, model: '' },
+          { delay: 1200, model: 'gemini-2.5-flash-lite' },
+          { delay: 1800, model: 'gemini-2.0-flash' }
+        ];
         let resp, data;
-        for (let tryIdx = 0; tryIdx < retryDelays.length; tryIdx++) {
+        for (let tryIdx = 0; tryIdx < retryPlan.length; tryIdx++) {
+          const step = retryPlan[tryIdx];
           if (tryIdx > 0) {
             if (work.status === 'cancelled') break;
-            toast(`模型瞬时拥堵，正在自动重试（第 ${tryIdx + 1}/${retryDelays.length} 次）…`);
-            await new Promise(resolve => setTimeout(resolve, retryDelays[tryIdx]));
+            toast(`主模型瞬时繁忙，自动切换 ${step.model} 重试（第 ${tryIdx + 1}/${retryPlan.length} 次）…`);
+            await new Promise(resolve => setTimeout(resolve, step.delay));
             if (work.status === 'cancelled') break;
           }
+          const reqHeaders = { 'content-type': 'application/json' };
+          if (step.model) reqHeaders['x-gemini-model'] = step.model;
           resp = await modelRequest('/api/demo/run-stage', {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: reqHeaders,
             body: JSON.stringify(payload)
           });
           const rawText = await resp.text();
           try { data = JSON.parse(rawText); } catch { data = { error: resp.status === 503 ? '模型服务繁忙，本轮未生成结果。请稍后再试。' : `云端接口响应异常 (${resp.status})` }; }
           receipt = data.usageReceipt || receipt;
           if (resp.ok) break;
-          const isTransientBusy = resp.status === 503 && /繁忙|overload|high demand|unavailable/i.test(String(data.error || ''));
-          if (!isTransientBusy || tryIdx === retryDelays.length - 1) break;
+          const isTransientBusy = (resp.status === 503 || resp.status === 429) && !data.localLimit;
+          if (!isTransientBusy || tryIdx === retryPlan.length - 1) break;
         }
         if (work.status === 'cancelled') {
           record(state,work,'系统','取消后收到结果，未采用',receiptNotes(receipt),{attempt,receipt_id:receipt?.id});

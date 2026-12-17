@@ -18,8 +18,8 @@ export default async function handler(req, res) {
         configured: hasGemini,
         source: byokGemini ? 'byok' : (process.env.GEMINI_API_KEY ? 'server' : 'none'),
         env_var: 'GEMINI_API_KEY',
-        primary_model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-        fallbacks: ['gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+        primary_model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+        fallbacks: ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-3.5-flash-lite'],
         image_model: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
         daily_cap: { text: 60, image: 20 }
       },
