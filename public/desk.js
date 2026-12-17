@@ -64,11 +64,42 @@ function direction(w,action,fromSelection){
   const state=ctx.getState(), prior=w.strategy||{}, branch=action!=='plan';
   const chosen=ctx.choices(w)||{}, pain=chosen.selected_pains?.[0],scene=chosen.selected_scene;
   const useSelection=fromSelection||!prior.pain;
-  const stage=active(state,w,'needs')?.structured?.stage0_verdict;
+  const needsStruct=active(state,w,'needs')?.structured||null;
+  const stage=needsStruct?.stage0_verdict;
+  const sab=needsStruct?.sab||{};
+  const r3=needsStruct?.audience?.readiness_3q||{};
   const round=action==='research'?'2':action==='expand'?'3':String(prior.round||1);
   const s={...prior,round,tier:useSelection?chosen.tier_key||prior.tier:prior.tier,pain:useSelection?pain?.summary_zh:prior.pain,scene:useSelection?scene?.scene_name:prior.scene};
   if(useSelection && prior.pain && prior.pain!==s.pain)Object.assign(s,{sources:'',decision:'待补证',priority:''});
   if(branch) Object.assign(s,{pain:'',priority:'',sources:'',scene:'',feedback:'',metric:'',decision:'待补证',methodIds:[]});
+  if(useSelection && !branch && needsStruct){
+    if(!s.priority){
+      const sabParts=[sab.situation?`先拍${sab.situation}`:'',sab.product_action?`再亮${sab.product_action}`:'',sab.user_benefit?`最后给${sab.user_benefit}`:''].filter(Boolean);
+      if(sabParts.length) s.priority=sabParts.join('，');
+    }
+    if(!s.sources){
+      const lines=[];
+      if(pain?.quote_original){
+        const directUrl=pain.source_url&&!pain.source_is_search?` ${pain.source_url}`:'';
+        lines.push(`${pain.quote_original}${directUrl}`);
+      }
+      if(!lines.length && Array.isArray(needsStruct.grounded_sources)){
+        for(const src of needsStruct.grounded_sources.slice(0,2)){
+          if(src?.url) lines.push(`${src.title||'调研来源'} ${src.url}`);
+        }
+      }
+      if(lines.length) s.sources=lines.join('\n');
+    }
+    if(!s.proof){
+      s.proof=r3.how_prove||sab.product_action||'';
+    }
+    if(!s.marketSignal){
+      const sig=[stage?.competitor_stage?`竞品阶段：${stage.competitor_stage}`:'',stage?.dividend_type?`机会：${stage.dividend_type}`:'',stage?.rationale||''].filter(Boolean).join(' · ');
+      if(sig) s.marketSignal=sig.slice(0,180);
+    }
+    if(!s.metric) s.metric='同渠道 72 小时商品点击率与 3 秒留存';
+    if(!prior.decision && stage?.decision==='推进') s.decision='推进';
+  }
   if(action==='research'){
     s.pain=prior.pain||'';
     const note=(state.process_events||[]).filter(e=>e.work_id===w.id&&e.kind==='observation'&&e.result_id===active(state,w,'script')?.id).at(-1);
@@ -84,7 +115,7 @@ function direction(w,action,fromSelection){
   const bank=state.materials||[];
   const selected=branch?[]:w.materialIds||[];
   const ordered=[...suggested,...needsPool.filter(m=>!suggestedIds.has(m.id))];
-  const body=`<p class="hint">${branch?'保留原方向、发布记录与历史版本。新方向单独起稿。':'改变方向或依据后，下游旧稿会归档。'}${stage?' 调研建议「'+h(stage.decision)+'」 · '+h(stage.rationale):''}</p>
+  const body=`<p class="hint">${branch?'保留原方向、发布记录与历史版本。新方向单独起稿。':'已按本次调研自动预填草稿，核对无误后选「已核实，推进」即可一键「保存并写脚本」。'}</p>
     <input type="hidden" name="round" value="${round}">
     ${round!=='1'?field('feedback','上轮实际观察和这次要验证的问题',s.feedback,'如点击多却没人下单，回查用户对收纳袋尺寸的顾虑',true,true):''}
     ${round==='3'?field('stableOrders','稳定出单的依据',branch?'':s.stableOrders,'时间、渠道、连续订单与异常情况',true):''}
