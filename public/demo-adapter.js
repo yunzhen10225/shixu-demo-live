@@ -360,18 +360,32 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       saveState(true);
       try {
         const payload={...prepare(state,work), team_rules:(state.team_rules||[]).slice(0,8)};
-        const resp = await modelRequest('/api/demo/run-stage', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await resp.json();
-        receipt=data.usageReceipt;
-        if (!resp.ok) throw new Error(data.error || '云端执行失败');
-        if(work.status==='cancelled'){
+        const retryDelays = [0, 2000, 3500];
+        let resp, data;
+        for (let tryIdx = 0; tryIdx < retryDelays.length; tryIdx++) {
+          if (tryIdx > 0) {
+            if (work.status === 'cancelled') break;
+            toast(`模型瞬时拥堵，正在自动重试（第 ${tryIdx + 1}/${retryDelays.length} 次）…`);
+            await new Promise(resolve => setTimeout(resolve, retryDelays[tryIdx]));
+            if (work.status === 'cancelled') break;
+          }
+          resp = await modelRequest('/api/demo/run-stage', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const rawText = await resp.text();
+          try { data = JSON.parse(rawText); } catch { data = { error: resp.status === 503 ? '模型服务繁忙，本轮未生成结果。请稍后再试。' : `云端接口响应异常 (${resp.status})` }; }
+          receipt = data.usageReceipt || receipt;
+          if (resp.ok) break;
+          const isTransientBusy = resp.status === 503 && /繁忙|overload|high demand|unavailable/i.test(String(data.error || ''));
+          if (!isTransientBusy || tryIdx === retryDelays.length - 1) break;
+        }
+        if (work.status === 'cancelled') {
           record(state,work,'系统','取消后收到结果，未采用',receiptNotes(receipt),{attempt,receipt_id:receipt?.id});
           saveState(true);return;
         }
+        if (!resp?.ok) throw new Error(data?.error || '云端执行失败');
         if (['needs','script','production','review'].includes(runModule)) invalidate(state,work,runModule);
         else for(const old of state.results) if(old.workId===work.id&&old.module===runModule) old.stale=true;
         work.revision = (work.revision || 0) + 1;
