@@ -21,6 +21,7 @@
 .mc-panel>.between{padding:15px 23px}
 .mc-panel>.btn{margin:0 23px}
 .mc .mc-note{padding:14px 23px 0}
+.mc .mc-byok-status{color:var(--accent);font-weight:500}
 .mc-table{overflow:auto}
 .mc-table table{border:0;border-collapse:collapse;width:100%;text-align:left;color:var(--ink);font-size:14px;background:transparent}
 .mc-table :is(td,th){text-align:left;padding:15px 16px;vertical-align:middle;border:0;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--ink);background:transparent}

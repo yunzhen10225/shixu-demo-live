@@ -46,13 +46,14 @@ export function createCenter({esc,icon,modal,toast,getState}){
     const label=item.local?'在本机使用':paused?'已暂停':missing?'仅限团队':!item.model?(k==='score'?'本地规则':'未配置'):needsHold?'待设预留':'已配置';
     const val=isGuest()?count(t.total)+' 次':isAdmin()?(rule?.holdFen==null?'未设置':currency(rule.holdFen)):count(rule?.points)+' 点';
     const go=item.local?'<button class="small-link" data-route="studio">去复刻</button>':
-      isAdmin()||isGuest()?action('service-'+k,'管理'):action('list-'+k,'明细');
+      isAdmin()?action('service-'+k,'管理'):isGuest()?action('toggle-'+k,paused?'启用':'暂停'):action('list-'+k,'明细');
     const accountInfo=isAdmin()?`<small>${esc(data.accounts?.[k]||'—')}</small>`:'';
     return `<tr><td><div class="mc-desc"><i>${icon(icons[k])}</i><div><b>${name}</b><small>${descriptions[k]}</small></div></div></td>
       <td>${esc(item.model||'—')}${accountInfo}</td><td>${status(label,label==='已配置')}</td><td>${item.local?'—':val}</td>${isAdmin()?'<td>'+currency(t.costFen)+'</td>':''}<td>${go}</td></tr>`;
   }).join('');
   const k=byokKeys();
-  const byokCard=`<section class="surface mc-panel"><div class="between"><h2>🔑 网页直连填 Key（免登录 · 填完立刻生效）</h2><small>仅存于当前浏览器本地，留空则走服务端默认 Key</small></div>
+  const hasAnyKey=Boolean(k.gemini_key||k.sandbase_key||k.llm_key);
+  const byokCard=`<section class="surface mc-panel"><div class="between"><h2>🔑 网页直连填 Key（免登录 · 输入即自动生效）</h2><small>仅存于当前浏览器本地，留空则走服务端默认 Key</small></div>
    <form id="mc-byok-form" class="stack" style="margin-top:12px">
     <div class="form-grid">
      <label class="field">Google Gemini Key（调研 / 脚本 / 盲评 / 首帧生图）<input name="gemini_key" type="password" autocomplete="off" value="${esc(k.gemini_key||'')}" placeholder="AIza...（留空走服务端默认）"></label>
@@ -63,7 +64,7 @@ export function createCenter({esc,icon,modal,toast,getState}){
      <label class="field">备用模型名与接口（选填）<input name="llm_model" value="${esc(k.llm_model||'deepseek-chat')}" placeholder="deepseek-chat"></label>
     </div>
     <label class="field">备用接口 Base URL（选填）<input name="llm_base_url" value="${esc(k.llm_base_url||'https://api.deepseek.com/v1')}" placeholder="https://api.deepseek.com/v1"></label>
-    <div class="actions"><button type="submit" class="btn primary small">💾 保存 Key 并立即生效</button><button type="button" class="btn small danger" data-center="clear-byok">清空本地 Key</button></div>
+    <div class="actions" style="align-items:center;justify-content:space-between"><small class="mc-byok-status" data-byok-status>${hasAnyKey?'✓ 已自动记录到本地，后续调用自动生效':'输入或粘贴后自动记录到本地，无需手动保存'}</small><button type="button" class="btn small danger" data-center="clear-byok">清空本地 Key</button></div>
    </form></section>`;
   return `<section class="surface mc-panel"><div class="between"><h2>服务连接</h2>${action('refresh','刷新状态')}</div>
    ${table(['用途',isAdmin()?'默认模型与计费账号':'默认模型','接入状态',isGuest()?'当月记录':isAdmin()?'单次预留':'单次用量',...(isAdmin()?['已登记实付']:[]),'操作'],rows)}
@@ -153,6 +154,12 @@ export function createCenter({esc,icon,modal,toast,getState}){
       numInput(guest?'每月最多调用次数':'预算上限（元）',guest?opts.limit:data.budgetFen==null?null:data.budgetFen/100,guest?'1':'.01',true)+
       `<p class="hint">${guest?'仅限制此浏览器的文字、盲评和生图请求。次数按收到的回执统计，清除浏览器数据会重置。':'先为每个服务设置预留金额。预留不足时不再提交，实际扣费以服务商账单为准。'}</p>`,
       f=>guest?local({limit:amount(f)}):fetchData({kind:'budget',budgetFen:fen(amount(f))}));
+   if(kind==='toggle'&&guest){
+     const nextEnabled=opts[id]===false;
+     await local({[id]:nextEnabled});
+     toast(`${services[id]||id}已${nextEnabled?'启用':'暂停'}（仅影响当前浏览器）`);
+     return;
+   }
    if(kind==='service'){
      const rule=data.rules?.[id];
      const enabled=(guest?opts[id]:rule.enabled)!==false;
@@ -178,25 +185,36 @@ export function createCenter({esc,icon,modal,toast,getState}){
      });
    }
  }
- root.addEventListener('submit',e=>{
-   if(e.target.id!=='mc-byok-form')return;
-   e.preventDefault();
-   const fd=new FormData(e.target);
-   setByokKeys({
+ const syncByokForm=(form,notify=false)=>{
+   const fd=new FormData(form);
+   const next={
      gemini_key:String(fd.get('gemini_key')||'').trim(),
      sandbase_key:String(fd.get('sandbase_key')||'').trim(),
      llm_key:String(fd.get('llm_key')||'').trim(),
      llm_model:String(fd.get('llm_model')||'').trim(),
      llm_base_url:String(fd.get('llm_base_url')||'').trim()
-   });
-   toast('已保存 API Key，后续调用将立刻生效');
-   draw();
+   };
+   setByokKeys(next);
+   const statusEl=form.querySelector('[data-byok-status]');
+   if(statusEl)statusEl.textContent=(next.gemini_key||next.sandbase_key||next.llm_key)?'✓ 已自动记录到本地，后续调用立刻生效':'已清空本地 Key，将走服务端默认配置';
+   if(notify)toast('API Key 已自动记录并生效');
+ };
+ root.addEventListener('input',e=>{
+   const form=e.target.closest?.('#mc-byok-form');
+   if(form)syncByokForm(form,false);
+ });
+ root.addEventListener('submit',e=>{
+   if(e.target.id!=='mc-byok-form')return;
+   e.preventDefault();
+   syncByokForm(e.target,true);
  });
  root.addEventListener('click',e=>{
    const button=e.target.closest('[data-center]');
    if(button)handle(button.dataset.center).catch(failed);
  });
  root.addEventListener('change',e=>{
+   const form=e.target.closest?.('#mc-byok-form');
+   if(form){syncByokForm(form,false);return;}
    if(e.target.id==='mc-filter'){filter=e.target.value;limit=30;draw()}
    if(e.target.id==='mc-month'&&e.target.value&&e.target.validity.valid){month=e.target.value;fetchData().catch(failed)}
  });

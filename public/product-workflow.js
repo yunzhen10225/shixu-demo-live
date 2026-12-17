@@ -186,7 +186,7 @@ export function initProductFlow({ api, esc, modal, refresh, openWork, getState, 
         <label class="field">竞品阶段与渠道机会<textarea name="marketSignal" placeholder="时间、变化、出处与反例"></textarea></label>
       </div></details>
       <p class="hint">开始调研后会把填写的内容和选中资料的文字说明发送给 AI。</p>
-      <div class="form-foot"><button type="submit" class="btn" value="draft">先存草稿</button><button type="submit" class="btn primary" value="run">创建并调研</button></div></form>`);
+      <div class="form-foot"><button type="submit" class="btn primary" value="run" style="order:2">创建并调研</button><button type="submit" class="btn" value="draft" style="order:1">先存草稿</button></div></form>`);
   }
 
   const workflowForm = (key, state, action, title, fields, label) => modal(title,

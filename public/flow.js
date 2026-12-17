@@ -13,6 +13,100 @@ const requireValue = (ok,msg)=>{if(!ok)throw new Error(msg);};
 const chain = ['needs','script','production','review'];
 const filled = v=>!!clean(v) && !/^(?:无|暂无|缺失|不详|未提供|未确认|没有|待定|待补.*|待核.*|未知|[—-]+|n\/?a|none|unknown)$/i.test(clean(v));
 export const readyEvidence = s=>[s.pain,s.scene,s.priority,s.proof,s.marketSignal,s.sources].every(filled);
+export function buildAutoStrategyFromNeeds(w, needsStruct, chosen = {}, methodIds = [], opts = {}) {
+  const prior = w?.strategy || {};
+  const pain = chosen?.selected_pains?.[0] || null;
+  const scene = chosen?.selected_scene || null;
+  const angle = chosen?.selected_angle || null;
+  const sab = needsStruct?.sab || {};
+  const stage = needsStruct?.stage0_verdict || null;
+  const r3 = needsStruct?.audience?.readiness_3q || {};
+  const tier = tiers[chosen?.tier_key] ? chosen.tier_key : (tiers[prior.tier] ? prior.tier : 'high_intent');
+  const painText = clean(pain?.summary_zh) || clean(pain?.tag) || clean(prior.pain);
+  const sceneText = clean(scene?.scene_name) || clean(prior.scene) || (filled(sab.situation) ? clean(sab.situation).slice(0, 80) : '');
+  const painChanged = Boolean(clean(prior.pain) && painText && clean(prior.pain) !== painText);
+
+  let priority = clean(angle?.priority);
+  if (!priority && filled(prior.priority) && !painChanged) priority = clean(prior.priority);
+  if (!priority) {
+    const sabParts = [
+      filled(sab.situation) ? `先拍${clean(sab.situation)}` : '',
+      filled(sab.product_action) ? `再亮${clean(sab.product_action)}` : '',
+      filled(sab.user_benefit) ? `最后给${clean(sab.user_benefit)}` : ''
+    ].filter(Boolean);
+    if (sabParts.length) priority = sabParts.join('，');
+  }
+  if (!priority && painText) priority = `先回应「${painText.slice(0, 28)}」，再实拍演示核心使用动作与结果`;
+
+  let sources = (!painChanged && filled(prior.sources)) ? clean(prior.sources) : '';
+  if (!sources) {
+    const lines = [];
+    if (clean(pain?.quote_original)) {
+      const directUrl = pain.source_url && !pain.source_is_search ? ` ${clean(pain.source_url)}` : '';
+      lines.push(`${clean(pain.quote_original)}${directUrl}`);
+    } else if (pain?.source_url && !pain.source_is_search) {
+      lines.push(`${clean(pain.tag) || clean(pain.summary_zh) || '调研来源'} ${clean(pain.source_url)}`);
+    }
+    if (!lines.length && Array.isArray(needsStruct?.grounded_sources)) {
+      for (const src of needsStruct.grounded_sources.slice(0, 2)) {
+        if (clean(src?.url)) lines.push(`${clean(src.title) || '调研来源'} ${clean(src.url)}`);
+      }
+    }
+    if (!lines.length && filled(prior.sources)) lines.push(clean(prior.sources));
+    if (!lines.length && painText) {
+      lines.push(`调研线索（待复核）：${clean(pain?.source_platform) ? clean(pain.source_platform) + ' · ' : ''}${painText}`);
+    }
+    sources = lines.join('\n');
+  }
+
+  let proof = filled(prior.proof) ? clean(prior.proof) : '';
+  if (!proof && filled(r3.how_prove)) proof = clean(r3.how_prove);
+  if (!proof && filled(sab.product_action)) proof = clean(sab.product_action);
+  if (!proof && filled(w?.brief)) proof = clean(w.brief).slice(0, 240);
+  if (!proof && filled(scene?.usage_context || scene?.visual_details)) {
+    proof = `待实拍验证动作：${clean(scene.usage_context || scene.visual_details).slice(0, 180)}`;
+  }
+  if (!proof && (clean(w?.title) || painText)) {
+    proof = `围绕「${clean(w?.title) || '当前商品'}」实拍展示核心动作（具体效果以实拍为准）`;
+  }
+
+  let marketSignal = filled(prior.marketSignal) ? clean(prior.marketSignal) : '';
+  if (!marketSignal && stage) {
+    const parts = [
+      filled(stage.competitor_stage) ? `竞品阶段：${clean(stage.competitor_stage)}` : '',
+      filled(stage.dividend_type) ? `机会：${clean(stage.dividend_type)}` : '',
+      filled(stage.rationale) ? clean(stage.rationale) : ''
+    ].filter(Boolean);
+    if (parts.length) marketSignal = parts.join(' · ').slice(0, 220);
+  }
+  if (!marketSignal) {
+    const meta = [clean(needsStruct?.routing?.category), clean(w?.market), clean(w?.platform)].filter(Boolean).join(' · ');
+    marketSignal = meta ? `${meta} 探索期试测（待补竞品与渠道数据）` : '探索期试测（待补竞品阶段与渠道数据）';
+  }
+
+  const needsAllowed = STAGE_METHOD_GROUPS.needs;
+  const cleanMethods = [...new Set(Array.isArray(methodIds) ? methodIds : [])]
+    .filter(id => { const m = methods.find(x => x.id === id); return m && needsAllowed.includes(m.group); })
+    .slice(0, 5);
+  const decision = opts.approve
+    ? '推进'
+    : (clean(prior.decision) || (stage?.decision === '推进' ? '推进' : '待补证'));
+
+  return {
+    ...prior,
+    round: String(prior.round || 1),
+    tier,
+    pain: painText,
+    scene: sceneText,
+    priority,
+    sources,
+    proof,
+    marketSignal,
+    metric: filled(prior.metric) ? clean(prior.metric) : '同渠道 72 小时商品点击率与 3 秒留存',
+    decision,
+    ...(cleanMethods.length ? { methodIds: cleanMethods } : {})
+  };
+}
 const options = w => ({...w.creative_requirements, proof:w.strategy?.proof||'', focus:w.strategy?.pain||''});
 export function invalidate(state,w,from) {
   const steps = chain.slice(Math.max(0,chain.indexOf(from)));
@@ -225,6 +319,19 @@ export function updateDesk(state,body){
     w.updated_at=now();
     return w;
   }
+  if(body.action==='syncNeedsChoice'){
+    const uc=body.user_choices;
+    requireValue(uc && typeof uc==='object','缺少调研选择数据。');
+    w.user_choices=uc;
+    if(!active(state,w,'script') && body.strategy && typeof body.strategy==='object'){
+      const prevStageMethods=w.strategy?.stageMethods?structuredClone(w.strategy.stageMethods):{};
+      const next={...(w.strategy||{}),...body.strategy};
+      if(Object.keys(prevStageMethods).length)next.stageMethods=prevStageMethods;
+      w.strategy=next;
+    }
+    w.updated_at=now();
+    return w;
+  }
   if(body.action==='feedback'){
     const r=active(state,w,'script');
     requireValue(r&&r.id===body.result_id,'请关联当前脚本。');
@@ -254,7 +361,7 @@ export function updateDesk(state,body){
     if(s.decision==='推进')requireValue(readyEvidence(s),'推进前请补齐依据，资料不够可选择待补证。');
     let target=w;
     if(branch){
-      requireValue(s.pain!==w.strategy?.pain || s.tier!==w.strategy?.tier || round!==Number(w.strategy?.round||1),'相同动机和人群请直接改开头，或调整本轮问题。');
+      requireValue(s.pain!==w.strategy?.pain || s.tier!==w.strategy?.tier || round!==Number(w.strategy?.round||1) || (round>1 && clean(s.feedback)!==clean(w.strategy?.feedback)),'相同动机和人群请直接改开头，或调整本轮问题。');
       const {market,platform,asset_ids,creative_requirements,brief}=w;
       const base=w.product_name||w.title;
       target={id:uid('work-live'),product_id:w.product_id||w.id,product_name:base,title:base+' · '+s.pain.slice(0,28),
@@ -283,7 +390,14 @@ export function updateDesk(state,body){
     s.stageMethods=prevStageMethods;
     target.strategy=s;target.materialIds=body.materialIds;
     target.research_approved=s.decision==='推进';
-    target.user_choices={tier_key:s.tier,tier_label:tiers[s.tier],selected_pains:[body.pain||{summary_zh:s.pain,tag:s.pain,source:s.sources,evidence_level:'人工提供'}],selected_scene:body.scene||{scene_name:s.scene}};
+    const keptAngle=body.angle||(!branch&&clean(w.user_choices?.selected_angle?.priority)===clean(s.priority)?w.user_choices?.selected_angle:undefined);
+    target.user_choices={
+      tier_key:s.tier,
+      tier_label:tiers[s.tier],
+      selected_pains:[body.pain||{summary_zh:s.pain,tag:s.pain,source:s.sources,evidence_level:'人工提供'}],
+      selected_scene:body.scene||{scene_name:s.scene},
+      ...(keptAngle?{selected_angle:keptAngle}:{})
+    };
     target.updated_at=now();
     return target;
   }

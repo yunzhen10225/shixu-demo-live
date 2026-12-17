@@ -412,7 +412,8 @@ html[data-theme=dark] .modal-body .close{background:var(--soft)}
 [data-theme=dark] .page .sx-sab-card.sx-pickable:is(.selected,:hover),
 [data-theme=dark] .page .sx-pain-card.sx-pickable-card.selected,
 [data-theme=dark] .page .sx-video-scene-card.selected,
-[data-theme=dark] .page .sx-pick-badge.on{background:#284e40;border-color:#80b795}
+[data-theme=dark] .page .sx-pick-badge.on,
+[data-theme=dark] .page .sx-auto-saved-tag{background:#284e40;border-color:#80b795;color:#e7f6ec}
 [data-theme=dark] .page .desk-check.pending,[data-theme=dark] .page .sx-subcard.warn{background:#493722}
 [data-theme=dark] .sx-legacy-preview:after{background:linear-gradient(0deg,var(--soft),transparent)}
 [data-theme=dark] .page .sx-shot-table tbody tr:hover{background:var(--soft)}

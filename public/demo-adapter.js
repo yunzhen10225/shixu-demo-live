@@ -229,7 +229,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       try{
         const item=updateDesk(state,body);
         logDesk(state,body,item);
-        saveState(true);
+        saveState(body.action!=='syncNeedsChoice');
         return jsonResp(item,201);
       }catch(e){return jsonResp({error:e.message},400);}
     }
@@ -565,6 +565,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       if(!state.modules.some(m=>m.id===next))return jsonResp({error:'请选择下一阶段。'},400);
       const issue=runIssue(state,w,next);
       if(issue)return jsonResp({error:issue},409);
+      if(body.user_choices && typeof body.user_choices==='object')w.user_choices=body.user_choices;
       record(state,w,'人工',stageName(w.module)+' → '+stageName(next));
       w.module=next;w.updated_at=new Date().toISOString();
       saveState();
