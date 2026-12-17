@@ -50,7 +50,21 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
               if (!wIds.has(sw.id) && !deletedWorks.has(sw.id)) { stateCache.works.push(structuredClone(sw)); wIds.add(sw.id); healed = true; }
             }
             for (const sr of (seed.results || [])) {
-              if (!rIds.has(sr.id) && !deletedWorks.has(sr.workId)) { stateCache.results.push(structuredClone(sr)); rIds.add(sr.id); healed = true; }
+              if (!rIds.has(sr.id) && !deletedWorks.has(sr.workId)) {
+                stateCache.results.push(structuredClone(sr)); rIds.add(sr.id); healed = true;
+              } else if (sr.structured?.kind === 'needs') {
+                const existing = (stateCache.results || []).find(x => x.id === sr.id);
+                if (existing?.structured?.kind === 'needs') {
+                  if (!existing.structured.audience?.l2_tiers && sr.structured.audience?.l2_tiers) {
+                    existing.structured.audience = { ...(existing.structured.audience || {}), l2_tiers: structuredClone(sr.structured.audience.l2_tiers) };
+                    healed = true;
+                  }
+                  if (!existing.structured.sab && sr.structured.sab) {
+                    existing.structured.sab = structuredClone(sr.structured.sab);
+                    healed = true;
+                  }
+                }
+              }
             }
             stateCache.assets = Array.isArray(stateCache.assets) ? stateCache.assets : [];
             for (const sa of (seed.assets || [])) {

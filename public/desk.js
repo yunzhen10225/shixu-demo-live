@@ -74,7 +74,9 @@ function direction(w,action,fromSelection){
   if(useSelection && prior.pain && prior.pain!==s.pain)Object.assign(s,{sources:'',decision:'待补证',priority:''});
   if(branch) Object.assign(s,{pain:'',priority:'',sources:'',scene:'',feedback:'',metric:'',decision:'待补证',methodIds:[]});
   if(useSelection && !branch && needsStruct){
-    if(!s.priority){
+    if(chosen.selected_angle?.priority){
+      s.priority=chosen.selected_angle.priority;
+    } else if(!s.priority){
       const sabParts=[sab.situation?`先拍${sab.situation}`:'',sab.product_action?`再亮${sab.product_action}`:'',sab.user_benefit?`最后给${sab.user_benefit}`:''].filter(Boolean);
       if(sabParts.length) s.priority=sabParts.join('，');
     }
