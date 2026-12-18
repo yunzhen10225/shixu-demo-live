@@ -222,7 +222,7 @@ function renderStageMethodSelector(state,w,module,r,statsMap,controls){
       :(r?.mode==='manual'?`原稿使用 ${attached.length} 张`:`本轮已提供给 AI · ${attached.length} 张`))
     :`已选 ${pickedIds.length}/5 张（运行自动带入）`;
   const panelKey=`${w.id}:${module}`;
-  const isOpen=stagePanelOpen.has(panelKey)?stagePanelOpen.get(panelKey):!r;
+  const isOpen=stagePanelOpen.has(panelKey)?stagePanelOpen.get(panelKey):false;
   const renderSlotCard=(item)=>{
     const m=item.method;
     const st=item.stat||statsMap.get(m.id);
