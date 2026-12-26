@@ -4,7 +4,7 @@ import {creativeHistory} from './creative-history.js';
 // Different buyer jobs can still converge on the same shots. Change the
 // point of view and the physical decision when a route was already used.
 const secondSet={
- trace:['从商品页遮住编号的局部开始，保留一张空白便签','先看商品页参考编号，再在旧件照片里找相同标识，不按外形下结论','没找到编码时带着两张照片请卖家查证','A similar shape can fool you.','Send both photos if the code is missing.'],
+ trace:['从商品页遮住编号的局部开始，保留一张空白便签','先看商品页参考编号，再在旧件照片里找相同标识，不按外形下结论','没找到编码时带着两张照片请卖家查证','Shape alone can mislead.','Send both photos if the code is missing.'],
  finish:['用原位置的全景照片作背景，样件先放在画面外','保持光线不变，镜头固定在常用视角，手持静置样件与原照片同框，不模拟安装','让买家在远景中指出最在意的颜色或轮廓差异','Start from three steps back.','Pick the detail that matters from here.'],
  geometry:['用一张纸遮住原位置照片，只在样件转角处留出观察范围','翻开照片，以相同方向指向两个边角，照片不能用于测量尺寸或证明适配','请卖家补拍正对边缘的细节图','One corner tells you where to look.','Request a straight-on photo of that corner.'],
  contents:['先摊开买家已有物品的清单，折起不需要的部分','只露出这次想补的名称，用商品原页逐字对照，不推断到货清单','圈出仍缺的一项，向卖家确认能否单独购买','What do you already own?','Ask about just the piece you need.'],
@@ -94,7 +94,8 @@ function makeDirection(row,plan){
   const ref=plan.title;
   const context={key,question:focus,trigger,proof,decision,a,b};
   if(key==='market'){
-    context.proof='将买家的销售地区记录和商品原页的市场限定同框，仅凭中控台外观无法判断版本';
+    context.trigger='将买家的原销售记录折到地区栏，先用手遮住地名，样件静置在旁';
+    context.proof='展开买家的销售地区记录，和商品原页的市场限定同框，沿两处地区文字分别划线，不按外观判断版本';
     context.decision='只在买家的版本记录上标出原销售地区，不指向包装或标签';
   }else if(key==='missing'&&subject){
     context.b='问开工前是否已另备该件，只提配件的核心名词，具体单复数和部位按正文。英文不超过五词';

@@ -147,3 +147,18 @@ test('有开口照片时，底稿先定同一画面上的短首句与取舍，�
   assert.equal(outline(plan,m,'en',m)[0].alternative,undefined);
   assert.equal(outline(plan,m,'es',m),undefined);
 });
+
+test('首镜留出决策问题，第二镜才揭示商品限定，补拍请求不能变成已收到的照片',async()=>{
+  const {outline}=await import('../public/script-plan.js');
+  const beats=(key,trigger,proof,decision,subtitle=[])=>outline({subtitle,seller:{identifiers:[],cues:[]}},{key},'en',{key,trigger,proof,decision});
+  const market=beats('market','销售记录','销售地区记录对照原页','核对销售版本',['US market only']);
+  assert.match(market[0].alternative.hook_line,/\?$/);
+  assert.doesNotMatch(market[1].voiceover,/\?/);
+  assert.ok(market[1].planned);
+  const missing=beats('missing','备件清单','查看 Clip not included','先确认',['Clip not included']);
+  assert.doesNotMatch(missing[0].voiceover,/not included|missing/i);
+  assert.match(missing[1].voiceover,/Clip not included/);
+  const shape=beats('geometry','看边缘','沿侧面照片看转折','纸条写下补拍请求');
+  assert.ok(shape[2].planned);
+  assert.match(shape[2].visible_result,/请求/);
+});
