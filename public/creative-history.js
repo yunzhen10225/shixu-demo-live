@@ -1,7 +1,7 @@
 // Only these fixed labels may leave the history reader. No source tokens,
 // product names, IDs, captions or user-entered strings go into the prompt.
 const starts=[
-  'Check if','Check your','Check the','Make sure','Stop guessing','Before you','Don’t buy',
+  'Read the','Match your','Does that','What type','Decide if','Take a','Where do','Which market','What changed','Check if','Check your','Check the','Make sure','Stop guessing','Before you','Don’t buy',
   'Watch how','Watch the','Look at','Look twice','Here’s how','Here’s the','This is',
   'This kit','The listing says','The first','You need','You can','See how','See the',
   'Is your','Is this','Does your','Does this','Do you','Did you','Can you','Can this',
@@ -69,8 +69,13 @@ function prior(recent,itemId,now){
 }
 
 export function creativeHistory(recent,itemId){
-  const avoid=new Set(),counts=new Map();
+  const avoid=new Set(),counts=new Map(),body=new Map();
   for(const script of prior(recent,itemId)){
+    for(const shot of script.shots.slice(1)){
+      const opening=tokens(voice(shot?.voiceover)).join(' ')+' ';
+      const label=prefixes.find(([start])=>opening.startsWith(start))?.[1];
+      if(label)body.set(label,(body.get(label)||0)+1);
+    }
     const lines=[script.shots[0]?.voiceover,...array(script.hook_ab_variants).map(v=>v?.hook_line),
       ...script.shots.slice(1).map(s=>s?.voiceover)];
     for(const line of lines){
@@ -94,7 +99,8 @@ export function creativeHistory(recent,itemId){
   const paths=[...counts].map(([k,v])=>[k,v.size]).filter(([,n])=>n>=2).sort(([a,m],[b,n])=>n-m||b.length-a.length);
   const patterns=[];
   for(const [p] of paths)if(!patterns.some(long=>long.includes(p)))patterns.push(p);
-  return {avoid:[...avoid].slice(0,10),patterns:patterns.slice(0,4)};
+  const priority=[...body].sort((a,b)=>b[1]-a[1]).map(([key])=>key);
+  return {avoid:[...new Set([...priority,...avoid])].slice(0,18),patterns:patterns.slice(0,4)};
 }
 
 function phrase(value,visual){

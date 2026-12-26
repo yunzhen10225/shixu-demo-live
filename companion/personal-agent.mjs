@@ -6,7 +6,8 @@ import {experimentLines,motiveLines} from '../public/purchase-direction.js';
 import {previewPlan,previewMotive} from '../public/script-plan.js';
 import {factReview,sourceLinks} from '../public/product-facts.js';
 import {describeSpecs,noteKinds,specs} from '../public/delivery.js';
-import {productLink} from './product-workflow.mjs';
+import {storeDataInput,storeHeader,storeLines,historyLines} from '../public/store-input.js';
+import {productLink,storeRequest} from './product-workflow.mjs';
 import {intent,parseBrief,tasks} from '../public/brief.js';
 
 const valid=x=>typeof x==='string'&&Boolean(x.trim());
@@ -41,6 +42,7 @@ function guidance(item){
   const note=item.notes?.at(-1);
   if(note&&noteKinds[note.kind])lines.push('第 '+note.version+' 版 · '+noteKinds[note.kind]+' · '+note.reason);
   if(item.phase==='done'){
+    lines.push('「看本店数据」可查订单关联、补录评论、咨询、退货和成交。');
     lines.push('「查看证据」或「查看成本」可查明细和填写方法。记录判断用「仅本次：原因」「个人偏好：原因」「待验证假设：原因」。');
     lines.push('生成新版会调用 1 次模型。输入「改稿：具体要求」'+(item.locked?'，当前已有锁定实验。':draft?.motive&&!draft.motive.next?'。':'或「换购买动机」。'));
     if(note&&noteKinds[note.kind])lines.push('输入「撤回经验」停止引用。');
@@ -150,6 +152,9 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
         return offer(thread,1,'最近新品',[item.title,...guidance(item),...(readBusiness?.(item.id)||[]),item.error||(item.phase==='done'?'脚本第 '+item.drafts.length+' 版 · '+(item.drafts.at(-1)?.structured?.hook_line||'已保存'):'工作台正在处理。'),
           item.error?'在此卡片输入「继续」，由云端工作台接着执行。':''],'',true,item);
       }
+      if(storeDataInput(ask)||/^(?:导入本店数据|本店记录|看本店数据|按本店数据重写)/.test(ask)){
+        return offer(thread,1,'本店数据',['在对应作品卡片里输入「看本店数据」。发送「查看最近新品」可取回卡片。批量导入请在公开版打开云端作品。']);
+      }
       const parsed=products&&parseProductRequest(ask);
       if(parsed)return offer(thread,1,'新品 · 确认计划',[
         parsed.title,parsed.market+' · '+parsed.platform+' · '+describeSpecs(parsed.creative_requirements),
@@ -164,6 +169,25 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     const question=[context.question,event.text].filter(Boolean).join('\n');
     if(!question||question.length>1800||event.text.length>1000)return offer(thread,round,'重新输入',['请填入 1 至 1000 字的问题。本轮没有调用模型。']);
     const local=question.replace(/[，。！？?\s]/g,'');
+    const storeInput=question.match(/^(?:导入本店数据|本店记录)[：:\s]+([\s\S]+)$/);
+    if(storeInput||/^(?:查看|看|导入)?本店数据$/.test(local)){
+      let item=context.workId&&products?.get(context.workId);
+      if(!item)return offer(thread,round,'请先选作品',['请从对应作品的卡片打开本店数据。']);
+      let info='';
+      if(storeInput){
+        try{
+          item=products.importStore({id:item.id,version:context.version,via:'feishu',actor:owner,requestId:event.messageId,value:storeInput[1]});
+          info=item.events.at(-1).detail;
+        }catch(e){return offer(thread,round,'未导入',[item.title,e.message,'请核对脱敏代号和列顺序。'],'',true,item)}
+      }
+      return offer(thread,round+1,'本店数据 · 店铺 API 未连接',[
+        item.title,info,...storeLines(item.store),...historyLines(item.store).slice(0,6),
+        '输入「本店记录：」后按下列顺序填写，保留空列。仅限脱敏代号，批量文件可在工作台导入。',storeHeader,
+        '成交状态填已付款、已完成、已退款或已取消。反馈填写内容，订单代号可留空。',
+        item.store?.signals.length&&!item.locked?'输入「按本店数据重写」生成一版，调用 1 次模型。':'查看和导入不会调用模型。'
+      ],'',true,item);
+    }
+    if(storeDataInput(question))return offer(thread,round,'请单独导入本店数据',['在对应作品卡片中以「本店记录：」开头录入，或在公开工作台选择文件。'],'',true,context.workId&&products?.get(context.workId));
     if(readWorks&&/^(?:帮我|请)?(?:查看任务|查任务|查我的任务|我的任务|我的作品|查看作品|查看草稿|只看草稿|草稿|只看待确认|待确认任务)$/.test(local)){
       const all=readWorks().filter(w=>!w.system_check);
       const filter=local.includes('草稿')?'draft':local.includes('待确认')?'waiting_user':'';
@@ -230,7 +254,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
       '工作台会保存原始要求、调研依据和脚本探索稿。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。'
     ],question);
     if(product||context.workId&&products){
-      const edit=!product&&question.match(/^(?:改稿|修改脚本|重写脚本)[：:\s]+([\s\S]+)/);
+      const edit=!product&&(question===storeRequest?[null,storeRequest]:question.match(/^(?:改稿|修改脚本|重写脚本)[：:\s]+([\s\S]+)/));
       const resume=!product&&/^继续(执行|任务)?[。！]?$/.test(question);
       const rotate=!product&&context.workId&&/^(?:换个角度|换购买动机|换个购买动机)[。！]?$/.test(question);
       if(rotate&&products.get(context.workId)?.locked)return offer(thread,round,'暂不能换角度',['实验已锁定，请保留对照条件。本次未调用模型。'],'',true,products.get(context.workId));

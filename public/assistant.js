@@ -1,6 +1,7 @@
 import {businessReply,businessAsk} from './business-view.js';
 import {previewPlan,previewMotive} from './script-plan.js';
 import {describeSpecs} from './delivery.js';
+import {storeDataInput} from './store-input.js';
 import {parseProductRequest} from './product-brief.js';
 import {queueHtml,cloudRequest,projectUrl,signIn,mountProducts} from './product-agent.js';
 import {parseBrief,tasks,excerpt,intent} from './brief.js';
@@ -42,7 +43,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
    $('follow').hidden=!!draft||running;
    $('recent').closest('section').hidden=!!draft||running||!recent().length;
    root.querySelectorAll('[data-assist]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.assist===kind));
-   input.placeholder=kind==='lookup'&&here&&getState().business?.some(s=>s.workId===here)?'离经营目标还差多少？预算还剩多少？下一轮该测什么？':kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名和要求。另起一行附「本品评论：原话｜原帖链接」或「同类评论：原话｜原帖链接」'):examples[kind];
+   input.placeholder=kind==='lookup'&&here&&getState().business?.some(s=>s.workId===here)?'离经营目标还差多少？预算还剩多少？下一轮该测什么？':kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名和要求。本店数据可在云端作品导入。另起一行附「本品评论：原话｜原帖链接」或「同类评论：原话｜原帖链接」'):examples[kind];
    const list=recent();
    const w=list.find(w=>w.id===activeId);
    const r=w&&getState().results.find(r=>r.workId===w.id);
@@ -96,6 +97,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
      if(kind==='lookup'&&/^(查看|打开|继续)(上次|最近|最新)?新品(任务)?$/.test(input.value.trim())){
        clear();command={key:'products',text:'查看新品'};draw();return;
      }
+     if(storeDataInput(input.value)){toast('请在云端作品中打开「本店数据」，不要把原始表格发给模型。');return}
      const product=kind==='lookup'&&parseProductRequest(input.value);
      if(product){
        command=null;

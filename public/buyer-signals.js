@@ -1,3 +1,4 @@
+import {storeQuotes} from './store-input.js';
 // Customer words choose a question. Only product facts can answer it.
 // Comments stay with the work. The director receives the selected scenario,
 // never the raw review, URL, seller account or behavioral event.
@@ -18,7 +19,7 @@ const sensitive=/@|(?:\+?\d[\d\s()-]{8,}\d)|\b(?:instructions?|prompt|system mes
 // Private service notes and untrusted instructions do not go to the research model.
 export function researchMaterial(brief){
  return brief.split(/\r?\n/).filter(line=>{
-   if(/^\s*(?:本品行为|买家行为|视频行为)[:：]/.test(line))return false;
+   if(/^\s*(?:本店商品|本品行为|买家行为|视频行为)[:：]/.test(line))return false;
    const m=line.trim().match(reviewLabel);
    return !m||!sensitive.test(m[2].replace(urlPattern,''));
  }).join('\n');
@@ -39,7 +40,8 @@ function suppliedStats(row){
  if(isCount(result.views))return result;
 }
 export function readSignals(item,snapshots=[]){
- const quotes=[],seen=new Set(),events=new Map();
+ const shop=storeQuotes(item?.store);
+ const quotes=shop.slice(0,24),seen=new Set(quotes.map(q=>canonical(q.quote))),events=new Map();
  let unlinked=0;
  function add(scope,content,source,channel){
    const quote=text(content).replace(/^[“"]|[”"]$/g,'').trim(),key=canonical(quote);
@@ -79,7 +81,7 @@ export function readSignals(item,snapshots=[]){
  }
  const ids=new Set((item.drafts||[]).map(d=>d.id));
  for(const s of snapshots)if((s?.workId??s?.work_id)===item.id&&ids.has(s.result_id))keep(s,'本作品发布记录');
- quotes.sort((a,b)=>Number(b.scope==='本品提交')-Number(a.scope==='本品提交')||Number(b.action)-Number(a.action));
+ quotes.sort((a,b)=>Number(b.scope==='店铺')-Number(a.scope==='店铺')||Number(b.scope==='本品提交')-Number(a.scope==='本品提交')||Number(b.action)-Number(a.action));
  return {quotes,events:[...events.values()].sort((a,b)=>Date.parse(b.captured_at)-Date.parse(a.captured_at)),unlinked};
 }
 
@@ -87,7 +89,7 @@ export function signalSummary(signals){
  if(!signals)return '';
  const {quotes,events,unlinked}=signals;
  const count=scope=>quotes.filter(q=>q.scope===scope).length;
- return [[count('本品提交'),'条本品自报'],[count('同类'),'条同类线索'],[count('待核归属'),'条归属待核'],[events.length,'条视频记录'],[unlinked,'条来源不完整或含敏感信息，未用']].filter(([n])=>n).map(([n,v])=>n+' '+v).join(' · ');
+ return [[count('店铺'),'条本店反馈'],[count('本品提交'),'条本品自报'],[count('同类'),'条同类线索'],[count('待核归属'),'条归属待核'],[events.length,'条视频记录'],[unlinked,'条来源不完整或含敏感信息，未用']].filter(([n])=>n).map(([n,v])=>n+' '+v).join(' · ');
 }
 export function eventSummary(e){
  const show=(k,label)=>isCount(e[k])?label+e[k]:'';
@@ -106,11 +108,11 @@ const themes=[
  ['drive',/lift(?:ed)?\b|modified suspension|改装|升高|升高过|非原厂/i,/4x4|4×4|驱动|悬挂|控制臂|suspension|control arm/i,
   '车况改过，只看车型还够吗？','将车辆出厂配置单和改装记录分开放，手停在发生变化的一栏','以静置样件为背景，分别指向商品页驱动限定和改装记录，不能判断可装','把当前改动记录带给专业人员确认后再选','车辆改动记录的已脱敏局部','Your build sheet misses later changes.'],
  ['finish',/chrome|black.?out|colour match|color match|repaint|镀铬|色差|亮条|颜色不搭|改黑/i,/painted|外观|饰|格栅|面板|壳|颜色|车身|grille|finish/i,
-  '想改变亮面占比，哪些区域仍会保留？','先在原车全景照片上指出买家想改变的亮面区域','将未安装的样件侧放在全景照片旁，逐一指向样件边界与相邻饰面，避免模拟已装效果','沿车头退到日常观看距离，判断保留的相邻区域是否合心意','原车相邻饰面未改动的全景','Which shiny areas would stay?'],
+  '想改变亮面占比，哪些区域仍会保留？','先在原车全景照片上指出买家想改变的亮面区域','未安装样件与原车照片分开放，只在照片上沿饰面边界描一遍，不合成装车效果','只在原车照片上圈出想保留的亮面，样件仍在照片外，不展示装车结果','原车相邻饰面未改动的全景','Which shiny areas would stay?'],
  ['contents',/clips?|fasteners?|screws?|卡扣|卡子|紧固件|螺丝/i,/内饰|格栅|板|支架|盖|灯|panel|cover|kit|bumper/i,
   '开工后才发现少了配件，如何提前备齐？','在工作台上留出一个空格，旁边放旧件照片和样件','把清单分为原页写明和仍需问清两栏，紧固件去向待核，不承诺随附或沿用','带着空格里的问题向卖家核实，再决定是否动工','商品页配件范围的原文截图','Leave one spot on your checklist.'],
  ['contents',/wir(?:e|i)ing|wiring|harness|splic|原车线|线束|破线|剪线/i,/harness|线束|音响|车机|接头|接口|radio|stereo/i,
-  '想保留原车线束，下单前要核实什么？','将原车接口照片摊开，只圈出需要保留的连接端','并列拍接口照片与商品页配件名称，指向线束一项，不做接线或免改装承诺','把接口照片和自己的保留要求一起给卖家核对','原车接口朝向的局部照片','Keep the original wiring in mind.'],
+  '想保留原车线束，下单前要核实什么？','将原车接口照片摊开，只圈出需要保留的连接端','手指在原车接口照片上沿线束走向移动，写下是否需改线的问题，不做接线演示','把接口照片和自己的保留要求一起给卖家核对','原车接口朝向的局部照片','Keep the original wiring in mind.'],
  ['missing',/still (?:broken|doesn.t|not working)|keeps? (?:popping|coming back)|didn.t fix|还是坏|没解决|仍然|反复出现|故障灯/i,/not included|不含|另购|无电机|without/i,
   '不想换错件，故障现象能决定买哪一件吗？','镜头只对准维修单上空白的配件栏，样件作背景，不拍安装位','展示商品原页中明确不提供的部件，记录与资料分开放，不诊断故障','手指停在纸质维修单，先向维修人员核实所需部件，再按清单选择，不读样件标签或承诺排除故障','商品原页的缺件说明','A warning light is not a diagnosis.'],
  ['space',/trailer|trunk|luggage|no room|camping|拖车|后备箱|露营|行李|后排|空间不够/i,/basket|carrier|cargo|载物|收纳|置物|旅行包|行李/i,
@@ -159,7 +161,7 @@ export function signalLines(draft,detail=false,sourceLabel=url=>url){
  if(!signals)return [];
  const source=motive?.basis,lines=[];
  if(source){
-   const label=source.scope==='同类'?'同类反馈，仅作选题参考':source.scope==='本品提交'?'本品自报，待核实':'归属待核，仅作参考';
+   const label=source.scope==='店铺'?(source.kind==='return'?'本店退货线索，不能推断购买原因':'本店反馈，仅作选题参考'):source.scope==='同类'?'同类反馈，仅作选题参考':source.scope==='本品提交'?'本品自报，待核实':'归属待核，仅作参考';
    lines.push(label+' · “'+source.quote.slice(0,128)+'”');
    if(detail)lines.push(source.channel+' · '+sourceLabel(source.source));
  }else lines.push('这条动机来自商品资料或调研推断，尚无直接反馈支持。');

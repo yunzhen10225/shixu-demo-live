@@ -1,3 +1,4 @@
+import {parseStore,ledgerView,storeHeader,storeLines,historyLines} from './store-input.js';
 import {cleanFact,costLine,formatSummary,lastRecord,sourceKinds,costLabels} from './product-record.js';
 import {costSummary,normalizeCosts} from './production-cost.js';
 import {signalLines,signalSummary} from './buyer-signals.js';
@@ -9,7 +10,7 @@ const minute=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
 const origin=i=>i.via==='feishu'?'飞书私聊':'工作台';
 const phase=i=>i.stale?'已存档':i.next?.kind==='repair'?'脚本待修正':({needs:'正在调研',script:'正在写稿',error:'需处理',done:'脚本已生成'})[i.phase];
-const labels={needs:'买家调研',script:'分镜脚本',facts:'商品证据',cost:'制作成本',trace:'过程与归因'};
+const labels={needs:'买家调研',script:'分镜脚本',facts:'商品证据',store:'本店数据',cost:'制作成本',trace:'过程与归因'};
 const entry='?view=assistant';
 export const projectUrl=id=>entry+'&product='+encodeURIComponent(id);
 const bot='https://applink.feishu.cn/client/bot/open?appId=cli_aa607fe9ce385cb1';
@@ -85,6 +86,7 @@ export async function mountProducts(node){
     if(!node.isConnected)return;
     node.innerHTML=bar+(items.length?(side?items.slice(0,4):items).map(row).join(''):'<p class="pf-note">还没有云端作品。可以在这里或飞书私聊提交新品。</p>')+
       (side&&items.length>4?'<a href="?view=tasks">查看全部云端作品 →</a>':'');
+    if(items.some(x=>!x.stale))node.insertAdjacentHTML('beforeend',`<details class="pf-import-links"><summary>导入本店数据</summary>${items.filter(x=>!x.stale).map(x=>`<a href="${esc(projectUrl(x.id))}&amp;pane=store">${esc(x.title)} · ${minute(x.created_at)} ↗</a>`).join('')}</details>`);
     const refresh=node.querySelector('[data-pf-load]');
     refresh.onclick=()=>mountProducts(node);
     node.querySelector('[data-pf-exit]').onclick=async()=>{
@@ -186,6 +188,64 @@ function costsPane(item,selected){
  <button class="btn small" type="submit">保存本版成本</button><p role="alert"></p></form>`}
  ${c.entries.map(r=>`<p>第 ${r.version} 版 · ${esc(costLine(r))}</p>`).join('')}`;
 }
+function storePane(item){
+ const v=item.store,scope=v?.scope||item.storeScope;
+ const recent=item.drafts.at(-1);
+ const template='data:text/csv;charset=utf-8,'+encodeURIComponent('\uFEFF'+storeHeader+'\r\n');
+ const status=v?recent?.storeRevision===v.revision?'最新一稿已读取这批记录':'导入不会改写已有脚本':'导入后按同店、同款和订单代号关联。';
+ return `<div class="pf-line"><h3>本店数据</h3><small>店铺 API · 未连接</small></div>
+   <div class="pf-store">
+   ${scope?`<p><b>${esc(scope.shop)}　${esc(scope.sku||scope.productId)}</b>${scope.sku&&scope.productId?'　'+esc(scope.productId):''}</p>`:''}
+   <div class="pf-counts">${[['review','评论'],['inquiry','咨询'],['return','退货原因'],['sale','有效订单']].map(([k,label])=>`<div><small>${label}</small><strong>${k==='sale'?v?.paid??'—':v?.counts[k]||'—'}</strong></div>`).join('')}</div>
+   ${v?`<p>${esc(storeLines(v)[2])}</p><small>仅统计已导入记录。有效订单含已付款和已完成，不计为视频成交。</small>
+     <details><summary>查看订单关联和反馈原文</summary>${historyLines(v).map(x=>`<p>${esc(x)}</p>`).join('')||'<p>暂无可关联的反馈。</p>'}</details>`:'<small>未导入的项目显示横线。</small>'}
+   <p>${status}</p>
+   ${item.phase==='done'&&!item.stale&&v?.signals.length&&!item.locked?'<div><button class="btn small" type="button" data-store-rewrite>按本店数据重写 · 1 次生成</button><p role="alert"></p></div>':''}
+   </div>
+   ${item.stale||!['done','error'].includes(item.phase)?'':`<form data-record="store" class="pf-entry">
+     <div class="pf-line"><h4>导入到这件商品</h4><a href="${template}" download="拾序本店数据.csv">下载 CSV 模板</a></div>
+     <label>选择 UTF-8 文件或粘贴表格<input type="file" accept=".csv,.tsv,.txt" data-store-file></label>
+     <textarea name="table" rows="5" required maxlength="5000" aria-label="本店数据表格" placeholder="${esc(storeHeader)}"></textarea>
+     <small>每批同一商品，最多 50 行。只填脱敏代号，请移除姓名、地址和联系方式。</small>
+     <details><summary>填写方法和示例</summary><p>列顺序如下，表头可保留。评论、咨询、退货填写内容，成交填写状态。更新状态时换一个来源代号，并填写日期。</p><pre>${esc(storeHeader)}
+店A,S01,,咨询,Q1,D1,,2026-01-01,需要剪线吗
+店A,S01,,成交,P1,D1,已付款,2026-01-02,
+店A,S01,,评论,R1,D1,,2026-01-05,接口对不上
+店A,S01,,退货,T1,D1,,2026-01-06,误选版本</pre>
+     <p>状态可填已付款、已完成、已取消、已退款。没有订单代号的反馈仅按商品保留。商品 ID 和 SKU 至少填一项，缺 SKU 不连订单。下次提交同款新品可另起一行写「本店商品：店铺代号｜SKU｜商品ID」。</p></details>
+     <p data-store-preview role="status"></p><button class="btn primary" type="submit" disabled>确认导入</button><p role="alert"></p>
+   </form>`}
+   <details><summary>店铺 API 接入</summary><p>自动同步尚未连接。待店铺授权并核实各项接口可读范围后，按相同规则合并。手动导入可独立使用。</p></details>`;
+}
+function setupImport(form,item,send){
+ const field=form.elements.table,file=form.querySelector('[data-store-file]');
+ const preview=form.querySelector('[data-store-preview]'),alert=form.querySelector('[role=alert]'),submit=form.querySelector('[type=submit]');
+ function check(){
+   submit.disabled=true;preview.textContent=alert.textContent='';
+   if(!field.value.trim())return;
+   try{
+     const {scope,records,duplicates}=parseStore(field.value,item.storeScope);
+     const view=ledgerView(scope,records);
+     preview.textContent='本批 · '+storeLines(view).slice(0,3).join('　')+(duplicates?'　批内重复 '+duplicates+' 条':'')+'。请确认店铺、规格和当前作品一致。';
+     submit.disabled=false;
+   }catch(e){alert.textContent=e.message}
+ }
+ field.oninput=check;
+ file.onchange=async()=>{
+   const chosen=file.files[0];if(!chosen)return;
+   field.value='';check();
+   if(chosen.size>20000){alert.textContent='请按商品拆分，单次最多 5000 字。';return}
+   try{
+     const raw=new TextDecoder('utf-8',{fatal:true}).decode(await chosen.arrayBuffer());
+     if(file.files[0]!==chosen)return;
+     field.value=raw;check();
+   }catch{alert.textContent='无法读取，请另存为 UTF-8 CSV 或直接粘贴表格。'}
+ };
+ form.onsubmit=e=>{
+   e.preventDefault();check();
+   if(!submit.disabled)return send(form,'store',{value:field.value});
+ };
+}
 function buyerPanel(draft){
  const s=draft.signals;
  if(!s)return '';
@@ -269,6 +329,10 @@ export function mountProduct(root){
  root.dataset.started='1';
  const id=root.dataset.productView;
  let timer,loading=false,item,tab='',index=-1,updating=false,costVersion=0,notice='';
+ const locationState=new URL(location.href);
+ if(locationState.searchParams.get('pane')==='store'){
+   tab='store';locationState.searchParams.delete('pane');history.replaceState(null,'',locationState.href);
+ }
  const dirty=()=>root.querySelector('[data-record][data-edited]');
  const protect=()=>{
    if(!dirty())return false;
@@ -298,7 +362,7 @@ export function mountProduct(root){
        <section class="pf-sheet"><div class="pf-tabs" role="group" aria-label="作品内容">
        ${Object.entries(labels).map(([k,label])=>`<button type="button" data-pane="${k}" aria-pressed="${viewing===k}">${label}</button>`).join('')}</div>
        ${notice?`<p class="pf-note" role="status">${esc(notice)}</p>`:''}
-        ${viewing==='needs'?research(item):viewing==='script'?script(item,index<0?version-1:index):viewing==='facts'?factsPane(item):viewing==='cost'?costsPane(item,costVersion):trace(item)}
+        ${viewing==='needs'?research(item):viewing==='script'?script(item,index<0?version-1:index):viewing==='facts'?factsPane(item):viewing==='store'?storePane(item):viewing==='cost'?costsPane(item,costVersion):trace(item)}
        </section>
        <aside class="pf-sheet">
         ${nextStep(item,viewing,index)}
@@ -348,7 +412,8 @@ export function mountProduct(root){
      try{
        const requestId=crypto.randomUUID();
        item=await productRequest(id,{confirmed:true,requestId,version,action,...fields});
-       if(['cost','fact','undoFact'].includes(action)){
+       if(action==='store'){notice=item.events.at(-1)?.detail||'已导入本店数据。';tab='store'}
+       else if(['cost','fact','undoFact'].includes(action)){
           notice=action==='cost'?'本版累计数已保存。':action==='fact'?'已保存，所有版本都已重新核对。':'已撤回，原记录保留在过程与归因。';
         }else if(action==='note'){note.reset();tab='trace'}
        else{tab='';index=-1;if(form)form.reset()}
@@ -383,6 +448,13 @@ export function mountProduct(root){
        }catch(e){alert.textContent=e.message}
      };
    }
+   if(edit?.dataset.record==='store')setupImport(edit,item,send);
+   const rewrite=root.querySelector('[data-store-rewrite]');
+   if(rewrite)rewrite.onclick=()=>{
+     if(protect())return;
+     if(form?.elements.change?.value.trim()||note?.elements.reason.value.trim()){rewrite.parentNode.querySelector('[role=alert]').textContent='请先保存判断或提交改稿。';return}
+     return send(rewrite.parentNode,'rewrite',{change:'按本店数据重写'});
+   };
    const rotate=root.querySelector('[data-rotate]');
    if(rotate)rotate.onclick=()=>{
      if(form?.elements.change?.value.trim()||note?.elements.reason.value.trim()){
@@ -453,7 +525,7 @@ export function mountProduct(root){
    try{
      const next=await productRequest(id);
      if(!root.isConnected||updating||dirty())return;
-     if(next.updated_at!==item?.updated_at||next.stale!==item?.stale||next.businessAt!==item?.businessAt||JSON.stringify(next.suggestions)!==JSON.stringify(item?.suggestions)){
+     if(next.updated_at!==item?.updated_at||next.stale!==item?.stale||next.businessAt!==item?.businessAt||next.store?.revision!==item?.store?.revision||JSON.stringify(next.suggestions)!==JSON.stringify(item?.suggestions)){
        if(root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)return;
        if(item&&next.drafts.length!==item.drafts.length)index=-1;
        item=next;

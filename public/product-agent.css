@@ -112,3 +112,14 @@
 .pf .pf-motive details{border-top:1px solid var(--line);margin:12px 0 8px;padding-top:9px}
 .pf .pf-motive summary{cursor:pointer;font-weight:600;color:var(--pf-tone)}
 .pf .pf-motive details a{display:inline-block;margin-top:10px}
+
+.pf-store,.pf-counts{display:grid;gap:12px;margin:14px 0}
+.pf-counts{grid-template-columns:repeat(4,minmax(0,1fr));border-radius:12px;background:var(--pf-soft);padding:14px;margin:0}
+.pf-counts strong{display:block;font-size:22px}
+.pf-import-links{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.pf-import-links a{display:block;margin-top:8px}
+.pf [data-store-preview]{margin-top:12px;color:var(--pf-tone)}
+.pf [data-record=store] pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.pf [data-record=store] textarea{width:100%;min-width:0;font-size:14px}
+.pf .pf-tabs{flex-wrap:wrap;row-gap:4px}
+@media(max-width:650px){.pf-counts{grid-template-columns:repeat(2,minmax(0,1fr))}}

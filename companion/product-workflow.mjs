@@ -1,5 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {advice,draftCheck,diffDraft,specs,shotLayout,writingGuide,noteKinds} from '../public/delivery.js';
+import {mergeLedger} from '../public/store-ledger.js';
+import {parseStore,ledgerView,productScope} from '../public/store-input.js';
 import {repeatedCreative} from '../public/creative-history.js';
 import {signalReview,researchMaterial} from '../public/buyer-signals.js';
 import {purchaseDirection,varyDirection} from '../public/purchase-direction.js';
@@ -17,6 +19,7 @@ const nonempty=x=>Array.isArray(x)&&x.length>0;
 export const productLink=id=>'https://shixu-demo-live.vercel.app/?view=assistant&product='+encodeURIComponent(id);
 const labels={needs:'调研',script:'脚本'};
 const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
+export const storeRequest='按本店数据重写';
 export const rotateRequest='换购买动机。以另一个买家决策重新设计处境、证明动作和结尾。各稿内部仍按原要求做对照。';
 export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
   const {id,title,brief,market,platform,creative_requirements}=item;
@@ -62,7 +65,7 @@ export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
     previous_results.push({id:prior.id,workId:id,module:'needs',revision:prior.revision,structured:data});
     if(rotate){
       work.brief+='\n'+rotateRequest;
-    }else if(change){
+    }else if(change&&change!==storeRequest){
       work.prior_draft=item.drafts.at(-1)?.structured||'';
       work.brief+='\n对上版脚本的修改要求：'+change;
     }
@@ -104,12 +107,43 @@ export function createProductFlow(ops,{stage,businessContext}){
     ops.save('product_run',item);
     ops.audit('agent.product',{workId:item.id,label,source:who,revision:item.revision});
   }
+  const storeId=(item,s)=>hash([item.platform,item.market,s.shop,s.sku?'sku':'id',s.sku||s.productId]);
+  function readStore(item,scope=item.storeScope){
+    if(!scope)return;
+    const entry=ops.get('store_feed',storeId(item,scope));
+    if(entry?.scope.productId&&scope.productId&&entry.scope.productId!==scope.productId)
+      throw Error('此 SKU 已关联其他商品 ID，请核对。');
+    return entry;
+  }
+  function storeView(item){
+    const entry=readStore(item);
+    if(!entry)return;
+    return {...ledgerView(entry.scope,entry.records),revision:entry.revision,at:entry.updated_at};
+  }
+  function importStore({id,version,via,requestId,value,actor}){
+    const item=read(id);
+    if(!item||!current(item)||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请打开当前作品。');
+    if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return get(id);
+    if(active.has(id)||!['done','error'].includes(item.phase)||version!==item.drafts.length)throw Error('版本已变化，请刷新后导入。');
+    const batch=parseStore(value,item.storeScope);
+    const entry=readStore(item,batch.scope);
+    const merged=mergeLedger(entry?.scope||batch.scope,entry?.records||[],batch.records);
+    if(!merged.scope.productId)merged.scope.productId=merged.records.find(r=>r.productId)?.productId||'';
+    if(JSON.stringify(merged.records).length>340000)throw Error('本商品记录过多，请先缩小范围。');
+    const revision=entry&&!merged.added?entry.revision:randomUUID();
+    if(merged.added)ops.save('store_feed',{id:storeId(item,merged.scope),scope:merged.scope,records:merged.records,revision});
+    item.storeScope=merged.scope;
+    log(item,sourceName(via),'导入本店数据','新增 '+merged.added+' 条，重复 '+(merged.duplicates+batch.duplicates)+' 条。原稿和实验不变。',
+      {msg:requestId,actorKey:actor?hash(actor):undefined,storeRevision:revision,version,refs:batch.records.map(r=>r.kind+':'+r.ref)});
+    return get(id);
+  }
   function present(item,full=false){
     const value=projectView({...item,stale:!current(item)});
     const ctx=value.stale?null:businessContext?.(item.id);
     value.drafts=item.drafts.map((d,i)=>!full&&i!==item.drafts.length-1?d:
       {...d,check:draftCheck(item,d),changes:diffDraft(item.drafts[i-1]?.structured,d.structured)});
     if(full){
+      value.store=storeView(item);
       value.cost=costSummary(item);
       value.locked=!!(ctx?.opening||ctx?.planId);
     }
@@ -175,6 +209,9 @@ export function createProductFlow(ops,{stage,businessContext}){
     const key=hash([via,requestId]);
     const found=ops.all('product_run').find(i=>i.requestKey===key);
     if(found)return {item:get(found.id),done:active.get(found.id)||Promise.resolve(get(found.id)),duplicate:true};
+    const scope=productScope(text);
+    if(scope===null)throw Error('请核对本店商品的店铺代号、SKU 和商品 ID。');
+    if(scope){readStore(parsed,scope);parsed.storeScope=scope}
     const w=ops.createWork({...parsed,module:'needs',product_workflow:true});
     const item={...parsed,id:w.id,revision:w.revision,phase:'needs',created_at:w.created_at,via,
       requestKey:key,thread,events:[],drafts:[],research:null};
@@ -189,11 +226,16 @@ export function createProductFlow(ops,{stage,businessContext}){
     if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return {item:get(id),done:active.get(id)||Promise.resolve(get(id)),duplicate:true};
     if(active.has(id)||!['done','error'].includes(item.phase)||item.drafts.length!==version)throw Error('任务状态已变化，请刷新后再操作。');
     change=asText(change);
+    if(change===storeRequest){
+      const ctx=businessContext?.(id);
+      if(item.phase!=='done'||ctx?.opening||ctx?.planId||!storeView(item)?.signals.length)
+        throw Error('请先导入本店反馈，并确认当前没有锁定实验。');
+    }
     if(rotate){
       const ctx=businessContext?.(id);
       if(item.phase!=='done'||ctx?.opening||ctx?.planId)throw Error('实验已锁定或脚本未完成，暂不能换角度。');
       const prior=item.drafts.at(-1);
-      if(prior?.motive&&!purchaseDirection(scriptPlan(item).plan,prior,true))throw Error('尚无第二个有依据的购买问题，请先补充产品资料。');
+      if(prior?.motive&&!purchaseDirection(scriptPlan({...item,store:storeView(item)}).plan,prior,true))throw Error('尚无第二个有依据的购买问题，请先补充产品资料。');
       change=rotateRequest;
     }
     if(repair){
@@ -233,7 +275,7 @@ export function createProductFlow(ops,{stage,businessContext}){
         item.phase=kind;
         const context=businessContext?.(id);
         const script=kind==='script',rotate=change===rotateRequest;
-        const locked=!!(context?.opening||context?.planId)||!!change&&!rotate;
+        const locked=!!(context?.opening||context?.planId)||!!change&&!rotate&&change!==storeRequest;
         let angle,recent=[];
         if(script&&!locked){
           recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
@@ -241,7 +283,8 @@ export function createProductFlow(ops,{stage,businessContext}){
             .flatMap(p=>p.drafts.slice(-2)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,32);
           angle=planAngle(item,recent,rotate);
         }else if(script&&!context?.opening)angle=item.drafts.at(-1)?.angle;
-        const input=stagePayload({...item,snapshots:context?.snapshots},kind,change,angle,locked,recent);
+        const store=script?storeView(item):undefined;
+        const input=stagePayload({...item,store,snapshots:context?.snapshots},kind,change,angle,locked,recent);
         if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);
@@ -264,8 +307,9 @@ export function createProductFlow(ops,{stage,businessContext}){
         }else{
           const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
             requirements:specs(item),plan:context?.opening,angle:angle&&input.work.script_plan.focus?{...angle,action:input.work.script_plan.focus}:angle,
-            motive:input.work.script_plan.motive,planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
-          draft.signals=signalReview(item,context?.snapshots);
+            motive:copy(input.work.script_plan.motive),planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
+          draft.signals=signalReview({...item,store},context?.snapshots);
+          if(store)draft.storeRevision=store.revision;
           if(draft.motive?.basisIndex!=null)draft.motive.basis=draft.signals.quotes[draft.motive.basisIndex];
           if(recent.length)draft.overlap=repeatedCreative(draft,recent,id);
           if(item.drafts.length)draft.comparison=compareCreativeDrafts(item.drafts.at(-1),draft);
@@ -307,5 +351,5 @@ export function createProductFlow(ops,{stage,businessContext}){
       log(item,'工作台','运行中断',item.error);
     }
   }
-  return {begin,revise,note,record,get,list,recover};
+  return {begin,revise,note,record,importStore,get,list,recover};
 }

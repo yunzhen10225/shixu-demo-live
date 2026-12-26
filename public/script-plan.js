@@ -3,7 +3,7 @@ import {purchaseDirection} from './purchase-direction.js';
 import {sourceBoundaries,sourceRows} from './source-boundaries.js';
 
 const clean=s=>typeof s==='string'?s.trim():'';
-const material=/(?:^|[\r\n。;；，,])\s*(?:本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|评论原文|参考来源|参考链接|资料来源|资料|证据|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|产品页|商品链接)[:：]/;
+const material=/(?:^|[\r\n。;；，,])\s*(?:本店商品|本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|评论原文|参考来源|参考链接|资料来源|资料|证据|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|产品页|商品链接)[:：]/;
 export const requestText=brief=>clean(brief).split(material,1)[0];
 const uniq=values=>[...new Set(values.filter(Boolean))];
 const reasons=rows=>uniq(rows.map(x=>x.reason));
@@ -92,7 +92,7 @@ export const directingRules=`避开近期旧稿的惯用开头、正文、收尾
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
-有拍摄底稿时，每镜 visual 都用中文书写，即使有英文口播和英文资料字幕也不改变运镜与动作的中文。逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
+标为 planned 的镜头已按可用实物、照片和原页确定，逐字保留中英文口播、镜头动作和可见细节，不能另行生成适配规律、安装效果或虚构图示、标签。有拍摄底稿时，每镜 visual 都用中文书写，即使有英文口播和英文资料字幕也不改变运镜与动作的中文。逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
 A 用简短陈述、近景揭示、动作或反差起句，不用问句。B 用一个需要作选择的具体疑问切入同一动机，不能把 A 改成反问句，不能切到另一个卖点。开口就点出独特细节，别用 Check / Verify / Count / Make sure 之类的笼统命令句。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
 B 优先按本轮首句B的具体取舍提出短问题，不要套 Avoid、Don’t、Stop、Why risk 一类恐吓句式。英文 B 用三至五词，长配件名留给原页字幕。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
 {"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"中文切点","visual":"用中文写出镜头动作、实物状态和资料字幕","voiceover":"","voiceover_zh":"这句口播的中文对照","objection":"中文顾虑","visible_result":"中文可见细节","sfx":""}],"constraints":[]}`;
@@ -149,6 +149,42 @@ function proofLine(plan,motive,kind,port){
   }
   return 'The listing says: '+label+'.';
 }
+// Only use assets that are actually in the plan. These are observation tasks,
+// not testimonials or claims about a particular vehicle or installation.
+function sourceActions(plan,motive,beats){
+  if(!motive)return;
+  const {key,proof,inset=''}=motive;
+  const used=plan.history?.avoid||[];
+  const choose=options=>options.find(([s])=>!used.some(v=>s.toLowerCase().startsWith(v.slice(0,-1).toLowerCase()+' ')))||options.at(-1);
+  const fix=(i,options,result)=>{
+    const [voiceover,voiceover_zh]=choose(options);
+    beats[i]={...beats[i],voiceover,voiceover_zh,visible_result:result,planned:true};
+  };
+  if(key==='geometry'&&/开口/.test(proof)&&/开口中心/.test(motive.trigger)){
+    fix(1,[['Where do your openings sit along this edge?','沿着这条边，你的开口在哪里？'],['Trace each opening from the same end.','从同一端逐个找出开口。']],'照片和样件朝向一致，仅展示开口位置');
+    fix(2,[['Measure the actual length separately before ordering.','下单前还要另量实际长度。'],['Length needs a separate measurement.','长度需要单独测量。']],'测量起止点可见，不展示读数');
+  }else if(key==='geometry'&&/转折|转角/.test(proof+inset+motive.trigger)){
+    if(/侧面照片/.test(proof)){
+      fix(1,[['Follow that curve down to the bend.','沿着这条曲线看到转折处。'],['How does the edge turn here?','这道边缘在这里怎么转折？']],'侧面照片和样件的轮廓转折可见');
+    }else if(/转角/.test(motive.trigger)){
+      fix(1,[['Reveal the corner in the photo next.','接着露出照片中的转角。'],['Now uncover the other corner.','现在露出另一侧的转角。']],'仅显示照片和样件转角，不推断贴合程度');
+    }
+  }else if(key==='position'&&/位置照片/.test(proof)){
+    fix(1,[['Which position is on your repair list?','维修清单上要换的是哪个位置？'],['Mark the spot you need replaced.','标出需要更换的位置。']],'原位置照片上圈出待确认部位，纸条只标注名称');
+  }else if(key==='finish'&&/亮面/.test(motive.trigger)){
+    fix(1,[['Trace the trim you already have.','沿照片标出车上已有的饰面。'],['Which sections catch the light here?','这里哪些区域会反光？']],'照片和未安装的样件分开放置');
+    fix(2,[['Circle what you want to keep.','圈出你想保留的部分。'],['What would you leave untouched?','哪些部分你想保持原样？']],'原车照片保留圈注，样件未安装');
+  }else if(key==='finish'&&/原件照片/.test(proof)){
+    fix(1,[['Up close, which details matter for restoration?','近看时，复原最在意哪些细节？'],['Look closer at the original finish.','再近看原件的表面。']],'原件照片与样件的轮廓同框');
+  }else if(key==='finish'&&/反光/.test(proof)){
+    fix(2,[['Would you keep this finish?','你会选这种表面效果吗？'],['Step back to judge the finish.','退后看一看表面效果。']],'同一光线下展示未安装样件');
+  }else if(key==='market'){
+    fix(2,[['Use the original sales region to narrow it down.','用原销售地区缩小选择范围。'],['Your sales record is the place to start.','先从销售记录查起。']],'销售地区仅来自版本记录');
+  }else if(key==='contents'&&/线束/.test(proof)){
+    fix(1,[['Would this require cutting any factory wires?','这是否需要剪动原车线路？'],['Any changes needed to the original wiring?','原车线路需要改动吗？']],'车主照片旁写下待核实的接线问题');
+  }
+}
+
 export function outline(plan,angle,language,motive){
   if(!/^en/.test(language))return;
   const limits=plan.subtitle;
@@ -173,13 +209,15 @@ export function outline(plan,angle,language,motive){
   const lead=motive?.lead||openingLine(plan,motive);
   const [opening,proof,ending]=motive?[motive.trigger,motive.proof,motive.decision]:shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
   const literal=proofLine(plan,motive,kind,port);
-  return [
+  const beats=[
     {time_range:'0–3s',opening,...(lead?{voiceover:lead}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
     {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),...(motive?.key==='missing'&&missing?{visible_result:'商品原页写明「'+missing+'」'}:{}),voiceover:!motive||['missing','exclude','market','drive'].includes(motive.key)?literal:undefined},
     {time_range:'9–15s',visual:ending,...(motive?.close?{voiceover:motive.close}:motive?.key==='connector'?{voiceover:'Photograph your connector before you order.'}:
        motive?.key==='trace'?{voiceover:'No marking? Ask the seller first.'}:
        motive?.key==='geometry'&&plan.disputed?{voiceover:'Measure your actual bed length before ordering.'}:{})}
   ];
+  sourceActions(plan,motive,beats);
+  return beats;
 }
 
 // Reserve the display copy before prompting. The writer only gets the action,
@@ -232,6 +270,11 @@ export function placeCaption(work,script){
     for(const [i,beat] of beats.entries()){
       const scene=script.shots[i];
       if(!scene||typeof scene.visual!=='string'||!scene.visual.trim())continue;
+      if(i>0&&beat?.planned===true&&[beat.visual,beat.voiceover,beat.voiceover_zh,beat.visible_result].every(x=>typeof x==='string'&&x.trim())){
+        const {visual,voiceover,voiceover_zh,visible_result}=beat;
+        Object.assign(scene,{visual,voiceover,voiceover_zh,visible_result});
+        if(i===2)Object.assign(script,{cta_line:voiceover,cta_line_zh:voiceover_zh});
+      }
       if(typeof beat?.visual==='string'&&/[一-龥]/.test(beat.visual)&&!/[一-龥]/.test(scene.visual))scene.visual=beat.visual;
     }
     const label=beats[1]?.visible_result;

@@ -17,6 +17,12 @@ export async function productEndpoint({req,res,url,products,json,body}){
   if(input?.confirmed!==true||(!id&&(typeof input.text!=='string'||input.text.length>1800)))return json(res,{error:'请确认本次文字任务。'},400);
   const meta={requestId:input.requestId,via:'workbench'};
   try{
+    if(id&&input.action==='store'){
+      try{
+        const saved=products.importStore({...meta,id,version:input.version,value:input.value});
+        return json(res,saved,200);
+      }catch(e){return json(res,{error:e.message},400)}
+    }
     if(id&&['fact','undoFact','cost'].includes(input.action)){
       const saved=products.record({...meta,id,version:input.version,recordId:input.recordId,action:input.action,value:input.value,target:input.target});
       return json(res,saved,200);

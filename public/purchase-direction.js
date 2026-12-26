@@ -6,7 +6,7 @@ import {creativeHistory} from './creative-history.js';
 const secondSet={
  trace:['从商品页遮住编号的局部开始，保留一张空白便签','先看商品页参考编号，再在旧件照片里找相同标识，不按外形下结论','没找到编码时带着两张照片请卖家查证','A similar shape can fool you.','Send both photos if the code is missing.'],
  finish:['用原位置的全景照片作背景，样件先放在画面外','保持光线不变，镜头固定在常用视角，手持静置样件与原照片同框，不模拟安装','让买家在远景中指出最在意的颜色或轮廓差异','Start from three steps back.','Pick the detail that matters from here.'],
- geometry:['把原位置照片反扣在样件旁，先指出样件的转角','翻开照片，以相同方向指向两个边角，照片不能用于测量尺寸或证明适配','请卖家补拍正对边缘的细节图','One corner tells you where to look.','Request a straight-on photo of that corner.'],
+ geometry:['用一张纸遮住原位置照片，只在样件转角处留出观察范围','翻开照片，以相同方向指向两个边角，照片不能用于测量尺寸或证明适配','请卖家补拍正对边缘的细节图','One corner tells you where to look.','Request a straight-on photo of that corner.'],
  contents:['先摊开买家已有物品的清单，折起不需要的部分','只露出这次想补的名称，用商品原页逐字对照，不推断到货清单','圈出仍缺的一项，向卖家确认能否单独购买','What do you already own?','Ask about just the piece you need.'],
  position:['从需要更换的位置照片开始，在便签上写下位置名称','让商品原页和原位置的照片分列两侧，手指依次点出名称与位置','把照片和需要的部位名称一并保存','Name the spot before shopping.','Save that label with the photo.']
 };
@@ -94,7 +94,7 @@ function makeDirection(row,plan){
   const context={key,question:focus,trigger,proof,decision,a,b};
   if(key==='market'){
     context.proof='将买家的销售地区记录和商品原页的市场限定同框，仅凭中控台外观无法判断版本';
-    context.decision='让买家从版本记录中找出销售市场再决定，不能看接口推断销售地';
+    context.decision='只在买家的版本记录上标出原销售地区，不指向包装或标签';
   }else if(key==='missing'&&subject){
     context.b='问开工前是否已另备该件，只提配件的核心名词，具体单复数和部位按正文。英文不超过五词';
     context.trigger='开工前，把备件清单上的「'+subject+'」这一项留空，样件在旁边';
@@ -117,7 +117,7 @@ function makeDirection(row,plan){
     if(positions){
       context.question=positions+'，我打算换的是哪一个？';
       context.trigger='拿起需要维修位置的正面照片，先指出要换的位置，只区分'+positions;
-      context.proof='将原位置照片与商品页标出的'+positions+'逐一对照，不假设其他位置或到货件数';
+      context.proof='只在买家的位置照片上圈出要换的部位，旁边用纸条写下待确认的名称，不依赖卖家图示';
       context.decision='拍下要换的位置，把对应的部位名称写在照片旁再选购';
     }
   }else if(key==='space'&&/篮|basket/i.test(ref)){

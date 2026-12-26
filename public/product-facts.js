@@ -17,7 +17,7 @@ function evidence(item){
   add('title','商品名',item.title);
   const lines=clean(item.brief).split(/\n|(?<=[。；;])\s*(?=(?:商品资料|商品说明|说明节选|用户反馈|资料|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明)[:：])/);
   for(const line of lines){
-    if(/^(?:本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|评论原文)[:：]/.test(line.trim()))continue;
+    if(/^(?:本店商品|本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|评论原文)[:：]/.test(line.trim()))continue;
     const m=line.trim().match(/^(商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|参考链接|资料|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|商品链接)[:：]\s*(.+)$/);
     if(m){
       const research=/反馈|评论|参考/.test(m[1]);
