@@ -107,7 +107,7 @@ function openingLine(plan,motive){
   const {title,subtitle,seller}=plan;
   switch(motive.key){
     case 'finish': return finishOpening(title);
-    case 'trace': return 'Looks alone can fool you.';
+    case 'trace': return 'Find the old part number.';
     case 'space': if(/篮|basket/i.test(title))return 'A bag, a bin, one basket.';break;
     case 'drive': return 'Find your drivetrain before ordering.';
     case 'market': return 'Same name, different markets.';
@@ -154,7 +154,9 @@ export function outline(plan,angle,language,motive){
   return [
     {time_range:'0–3s',opening,...(lead?{voiceover:lead}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
     {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),...(motive?.key==='missing'&&missing?{visible_result:'商品原页写明「'+missing+'」'}:{}),voiceover:!motive||['missing','exclude','market','drive'].includes(motive.key)?literal:undefined},
-    {time_range:'9–15s',visual:ending}
+    {time_range:'9–15s',visual:ending,...(motive?.key==='connector'?{voiceover:'Photograph your connector before you order.'}:
+       motive?.key==='trace'?{voiceover:'No marking? Ask the seller first.'}:
+       motive?.key==='geometry'&&plan.disputed?{voiceover:'Measure your actual bed length before ordering.'}:{})}
   ];
 }
 

@@ -57,6 +57,14 @@ function makeDirection(row,plan){
     context.trigger='选购前，手指停在买家自己的车型或款式记录上，样件放在一旁';
     context.proof='并排拍买家的版本记录与商品原页截图，只圈出「'+label+'」';
     if(plan.disputed)context.decision='属于例外先排除，其他款仍需量货箱长度，展示测量的起止点，不给读数';
+  }else if(key==='trace'){
+    context.trigger='特写旧件上的标识位置。引导找到编号，先不展示读数';
+    context.a='用短句让买家找出旧件编号，逐字沿用首镜已写好的台词';
+    context.decision='停在旧件标识位置，若看不清或找不到，先请卖家确认';
+  }else if(key==='connector'){
+    context.decision='保持样件原状。镜头切到买家手中手机，为自己一侧的接口拍一张正面照，方便下单前核对';
+  }else if(key==='geometry'&&plan.disputed){
+    context.decision='照片仅用于核对开口。回到实际货箱指明测量起止点，长度要实测，不给读数';
   }else if(key==='position'){
     const positions=/upper (?:&|and) lower/i.test(seller)?'上臂与下臂':/尾灯/.test(ref)&&/倒车灯/.test(ref)?'尾灯壳与倒车灯壳':'';
     if(positions){

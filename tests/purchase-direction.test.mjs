@@ -78,3 +78,13 @@ test('缺件限定从商品原页完整进入证明镜和结果，首句留在�
  assert.match(plan.beats[1].visual,/商品原页/);
  assert.ok(plan.beats[1].visible_result.includes(plan.subtitle.find(s=>s.includes('not included'))));
 });
+
+test('核对编号和接口的结尾给出下一步，不重复第二镜的比对指令',async()=>{
+ const {outline}=await import('../public/script-plan.js');
+ for(const key of ['trace','connector']){
+  const plan={subtitle:[],seller:{identifiers:[],cues:[]}};
+  const beats=outline(plan,{key},'en-US',{key,trigger:'定位',proof:'对照',decision:'下一步'});
+  if(key==='trace')assert.ok(beats[0].voiceover.split(' ').length<=7);
+  assert.match(beats[2].voiceover,key==='trace'?/seller/:/Photograph/);
+ }
+});
