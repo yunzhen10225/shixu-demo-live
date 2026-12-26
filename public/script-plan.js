@@ -88,7 +88,7 @@ export function directorInput(work){
     仅供修订的上版草稿:work.prior_draft?.shots?work.prior_draft:undefined
   };
 }
-export const directingRules=`避开近期旧稿的惯用开头、正文、收尾和镜头顺序。让商品特有的部位与情境决定动作。固定资料字幕和人工锁定内容不变。当有购买动机假设时，用具体处境引出犹豫，用样件与现有资料让人看到取舍，最后给出和本次选择直接相关的动作。必须保持这个购买目的贯穿。写出具体商品部位，避免换件产品仍原封不动。字幕负责保留限制，不能让整个故事都只说核对适配。用户明确指定的场景和动作优先于示例。假设不能当成真实买家原话或实绩。外观对比只能邀请观察，不得说两者相符、不符、看不出差别或已经装好。画面是待拍计划。把商品名当作识别线索，卖家标注仅用于展示资料和提出核对问题。没有实测时，拍静态样品、手指比对和标签，不能编造拆装步骤、内部结构、工具、易用性、性能或适配结论。实测只允许描述记录中的条件和结果，其他细节仍按未实测处理。原件编号只拍不念，不假定样品上印有编号。
+export const directingRules=`避开近期旧稿的惯用开头、正文、收尾和镜头顺序。让商品特有的部位与情境决定动作。固定资料字幕和人工锁定内容不变。当有购买动机假设时，用具体处境引出犹豫，用样件与现有资料让人看到取舍，最后给出和本次选择直接相关的动作。必须保持这个购买目的贯穿。写出具体商品部位，避免换件产品仍原封不动。字幕负责保留限制，不能让整个故事都只说核对适配。第二镜从具体细节或取舍说起，空白台词不套 Compare the、Compare your、The listing says。用户明确指定的场景和动作优先于示例。假设不能当成真实买家原话或实绩。外观对比只能邀请观察，不得说两者相符、不符、看不出差别或已经装好。画面是待拍计划。把商品名当作识别线索，卖家标注仅用于展示资料和提出核对问题。没有实测时，拍静态样品、手指比对和标签，不能编造拆装步骤、内部结构、工具、易用性、性能或适配结论。实测只允许描述记录中的条件和结果，其他细节仍按未实测处理。原件编号只拍不念，不假定样品上印有编号。
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
@@ -131,6 +131,24 @@ function openingLine(plan,motive){
       if(/尾灯/.test(title)&&/倒车灯/.test(title))return 'Tail light or backup light housing?';
   }
 }
+// Keep the restriction on screen. A decision about a specific item can be
+// narrated without reading the same introductory phrase on every listing.
+function proofLine(plan,motive,kind,port){
+  const [raw]=plan.subtitle;
+  if(kind==='drive')return motive?.basisIndex!=null?
+    'Does that drivetrain requirement still match your setup?':'Start with the drivetrain on your build sheet.';
+  if(port||plan.subtitle.length!==1||!/^[a-z0-9 "'×.-]+$/i.test(raw)||raw.split(/\s+/).length>8)return;
+  const label=raw.replace(/\.$/,'');
+  if(motive?.key==='exclude'&&/^not for /i.test(label)){
+    const version=label.slice(8);
+    return plan.disputed?'Before measuring, rule out the '+version+'.':'Cross '+version+' off the list.';
+  }
+  if(motive?.key==='market')return 'Which market was yours originally sold in?';
+  if(motive?.key==='missing'&&/not included/i.test(label)){
+    return label[0].toUpperCase()+label.slice(1)+'.';
+  }
+  return 'The listing says: '+label+'.';
+}
 export function outline(plan,angle,language,motive){
   if(!/^en/.test(language))return;
   const limits=plan.subtitle;
@@ -154,8 +172,7 @@ export function outline(plan,angle,language,motive){
   };
   const lead=motive?.lead||openingLine(plan,motive);
   const [opening,proof,ending]=motive?[motive.trigger,motive.proof,motive.decision]:shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
-  const literal=kind==='drive'&&motive?.basisIndex!=null?'Compare the listed drivetrain with your current setup.':kind==='drive'?'Compare your drivetrain with the listing.':limits.length===1&&/^[a-z0-9 "'×.-]+$/i.test(limits[0])&&
-    limits[0].split(/\s+/).length<=8&&!port?'The listing says: '+limits[0].replace(/\.$/,'')+'.':undefined;
+  const literal=proofLine(plan,motive,kind,port);
   return [
     {time_range:'0–3s',opening,...(lead?{voiceover:lead}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
     {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),...(motive?.key==='missing'&&missing?{visible_result:'商品原页写明「'+missing+'」'}:{}),voiceover:!motive||['missing','exclude','market','drive'].includes(motive.key)?literal:undefined},
@@ -202,13 +219,24 @@ export function reserveCaption(plan,angle,task){
     '样件静置，指向商品说明中需要核对的接口类型。资料字幕由工作台另排，只展示核对位置。':
     '拍旧件标识与资料编号的核对位置，参考编号由工作台加在资料一侧。';
   if(plan.subtitle.length)plan.beats[1].visual+='。资料字幕「'+plan.subtitle.join('」「')+'」';
-  plan.beats[1].voiceover=label.length?'Compare your connector with the listed requirement.':'Compare the original number with the listing.';
+  plan.beats[1].voiceover=label.length?'What type of connector does your setup require?':'Read the two numbers side by side.';
   return redact(task);
 }
 
 export function placeCaption(work,script){
-  const caption=work.script_plan?.caption;
+  const {caption,beats}=work.script_plan||{};
   const shot=script?.shots?.[1];
+  // These fields were already authored in the shooting plan, before inference.
+  // A generated translation cannot broaden the scope of an omitted accessory.
+  if(Array.isArray(beats)&&beats.length===3&&script?.shots?.length===3){
+    for(const [i,beat] of beats.entries()){
+      const scene=script.shots[i];
+      if(!scene||typeof scene.visual!=='string'||!scene.visual.trim())continue;
+      if(typeof beat?.visual==='string'&&/[一-龥]/.test(beat.visual)&&!/[一-龥]/.test(scene.visual))scene.visual=beat.visual;
+    }
+    const label=beats[1]?.visible_result;
+    if(shot&&typeof label==='string'&&work.script_plan.subtitle?.some(s=>label==='商品原页写明「'+s+'」'&&shot.visual?.includes(s)))shot.visible_result=label;
+  }
   if(typeof caption!=='string'||!caption||typeof shot?.visual!=='string'||!shot.visual.trim())return;
   shot.source_caption=caption;
   shot.visual+='　商品资料字幕「'+caption+'」';

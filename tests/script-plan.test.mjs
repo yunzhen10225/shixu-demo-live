@@ -99,3 +99,26 @@ test('资料字幕先分离，模型收不到尺寸和替换编号，也不改�
     assert.equal(stagePayload(item,'script','只改开场',undefined,true).work.script_plan.caption,undefined);
   }
 });
+
+test('第二镜按顾虑做决定，限定保留原词，不能把缺少一个配件扩大到整类',async()=>{
+  const {outline}=await import('../public/script-plan.js');
+  const build=(key,limit,disputed=false)=>{
+    const plan={subtitle:[limit],seller:{identifiers:[],cues:[]},disputed};
+    const m={key,trigger:'拍清单',proof:'核对配件',decision:'询问卖家'};
+    plan.beats=outline(plan,{key},'en',m);
+    assert.ok(plan.beats[1].visual.includes(limit));
+    return plan;
+  };
+  const plan=build('missing','red tail light bulb is not included');
+  const cases=[plan,build('exclude','Not for two doors'),build('exclude','Not for early models',true),build('market','US market only')];
+  assert.equal(new Set(cases.map(p=>p.beats[1].voiceover.split(' ',2).join(' '))).size,4);
+  const shot={visual:plan.beats[1].visual,visible_result:'不含灯泡'};
+  const script={shots:[{visual:'Picture of the list'},shot,{visual:'原中文收尾'}]};
+  placeCaption({script_plan:plan},script);
+  assert.equal(shot.visible_result,'商品原页写明「red tail light bulb is not included」');
+  assert.match(script.shots[0].visual,/清单/);
+  assert.equal(script.shots[2].visual,'原中文收尾');
+  shot.visual='没有拍到资料';shot.visible_result='机位有遮挡';
+  placeCaption({script_plan:plan},script);
+  assert.equal(shot.visible_result,'机位有遮挡');
+});
