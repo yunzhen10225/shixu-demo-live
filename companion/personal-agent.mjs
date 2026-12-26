@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {parseProductRequest} from '../public/product-brief.js';
 import {costExample,costLine,formatSummary,lastRecord,readRecord,sourceKinds} from '../public/product-record.js';
+import {previewPlan} from '../public/script-plan.js';
 import {factReview,sourceLinks} from '../public/product-facts.js';
 import {describeSpecs,noteKinds,specs} from '../public/delivery.js';
 import {productLink} from './product-workflow.mjs';
@@ -19,6 +20,7 @@ function guidance(item){
   const lines=[];
   if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(specs(item,draft))+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
   if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
+  if(draft?.planSummary)lines.push('本版写稿依据 · '+draft.planSummary);
   if(draft?.angle)lines.push('切入点 · '+draft.angle.label+'。'+draft.angle.action);
   if(check?.flags?.length)lines.push('商品核对 · '+check.flags[0].message+'（'+check.flags[0].source.slice(0,72)+'）');
   const pace=check?.warnings?.filter(w=>w.includes('7 词的写作目标'));
@@ -140,6 +142,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
       const parsed=products&&parseProductRequest(ask);
       if(parsed)return offer(thread,1,'新品 · 确认计划',[
         parsed.title,parsed.market+' · '+parsed.platform+' · '+describeSpecs(parsed.creative_requirements),
+        ...[previewPlan(parsed)].filter(Boolean),
         '调研买家需求 → 写分镜脚本 → 保存到同一件作品。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。只生成探索稿。',ask
       ],ask);
       return offer(thread,1,ask?'核对问题':'新对话',[ask||'试试「新品：产品名，面向美国 TikTok，调研后写 15 秒英文脚本」。'],ask);
@@ -196,6 +199,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     const product=products&&parseProductRequest(question);
     if(product&&!context.question)return offer(thread,round,'新品 · 确认计划',[
       product.title,product.market+' · '+product.platform+' · '+describeSpecs(product.creative_requirements),
+      ...[previewPlan(product)].filter(Boolean),
       '工作台会保存原始要求、调研依据和脚本探索稿。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。'
     ],question);
     if(product||context.workId&&products){

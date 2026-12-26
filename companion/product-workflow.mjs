@@ -1,5 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {advice,draftCheck,diffDraft,specs,writingGuide,noteKinds} from '../public/delivery.js';
+import {scriptPlan} from '../public/script-plan.js';
 import {planAngle} from '../public/creative-angle.js';
 import {saveRecord,lastRecord} from '../public/product-record.js';
 import {costSummary} from '../public/production-cost.js';
@@ -11,20 +12,22 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const nonempty=x=>Array.isArray(x)&&x.length>0;
 export const productLink=id=>'https://shixu-demo-live.vercel.app/?view=assistant&product='+encodeURIComponent(id);
 const labels={needs:'调研',script:'脚本'};
-const prompt=kind=>kind==='needs'?
- '优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。':
- '本轮只写供验证的探索稿。采用上一步调研中的一个买家问题，直接用可观察的使用动作呈现。没有实拍的地方标为拍摄计划，不编造体验、销量、价格、认证或性能。给出逐镜时间、动作、口播及备选第一句。';
+const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
 export function stagePayload(item,kind,change='',angle,locked=false){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
   const source=brief.replace(/([^\n])(商品页|买家评论|用户反馈|商品链接|资料来源)[：:]/g,'$1\n$2：').split('\n').filter(line=>/https?:\/\//.test(line)).join('\n');
   const work={id,title,market,platform,module:kind,creative_requirements,
-    brief:brief+'\n'+prompt(kind),strategy:{sources:source}};
+    brief:brief+'\n'+researchPrompt,strategy:{sources:source}};
   const previous_results=[];
   if(kind==='script'){
     if(!prior?.id||prior.workId!==id||!prior.structured)throw Error('缺少本作品的调研，不能写脚本。');
     work.creative_requirements=specs(item);
-    work.brief+='\n'+writingGuide(item,angle,locked);
+    const selected=angle||planAngle(item);
+    const {plan,task,summary}=scriptPlan(item,selected,locked);
+    work.script_plan=plan;
+    work.plan_summary=summary;
+    work.brief=task+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...selected,action:plan.focus},locked);
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
@@ -207,6 +210,7 @@ export function createProductFlow(ops,{stage,businessContext}){
           angle=planAngle(item,recent,rotate);
         }else if(script&&!context?.opening)angle=item.drafts.at(-1)?.angle;
         const input=stagePayload(item,kind,change,angle,locked);
+        if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);
         log(item,'工作台','开始'+labels[kind],kind==='needs'?item.market+' · '+item.platform:
@@ -227,7 +231,8 @@ export function createProductFlow(ops,{stage,businessContext}){
           item.phase='script';
         }else{
           const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
-            requirements:specs(item),plan:context?.opening,angle,factBasis:(item.factNotes||[]).map(n=>n.id)};
+            requirements:specs(item),plan:context?.opening,angle:angle&&input.work.script_plan.focus?{...angle,action:input.work.script_plan.focus}:angle,
+            planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
           const check=draftCheck(item,draft);
           draft.checked={seconds:check.seconds,errors:check.errors,warnings:check.warnings};
           item.drafts.push(draft);

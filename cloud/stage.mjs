@@ -52,7 +52,7 @@ async function alternateText(ai,messages,receipt,work){
  if(!ai?.run)throw Object.assign(Error('backup'),{status:503});
  const format=work.module==='needs'?
    '务必将 pains 和 real_scenes 直接放在顶层。每条痛点要有 tag 和 summary_zh，每条场景要有 scene_name。只引用用户提供的原文，网页和品类评论都不能证明同款表现。':
-   work.module==='script'?'顶层 shots 每条必须有 time_range、visual、voiceover。动作和拍摄计划用中文，口播为指定语言。首句与正文须衔接。若附有已锁定的 A/B 文案，分别原样放在 hook_ab_variants 的 hook_line 中，第一镜用 A。其余内容共用。':'';
+   work.module==='script'?'顶层 shots 每条必须有 time_range、visual、voiceover。动作和拍摄计划用中文，口播为指定语言。首句与正文须衔接。若有锁定首句，原样保留 A 在 hook_line 和第一镜，只有 B 放入 hook_ab_variants。其余内容共用。':'';
  const input={messages:[messages[0],{role:'user',content:messages[1].content+'\n'+format+
    '只输出约定的一个 JSON 对象，使用双引号，勿加 Markdown。内容简明完整。未知写待核实，不虚构引文和链接。无原文可引用时 quote_original 与 source_url 均为空。'}],
    temperature:0.25,max_tokens:5000,response_format:schemas[work.module]?

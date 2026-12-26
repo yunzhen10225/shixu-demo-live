@@ -194,6 +194,7 @@ function script(item,index){
    <button type="button" class="small-link" data-pf-copy>${check.ok?'复制脚本':'复制待改稿'}</button></div></div>
    <small>任务要求 · ${esc(describeSpecs(specs(item,draft)))}</small>
    ${issues(check)}
+   ${draft.planSummary?`<p><b>本版写稿依据</b>　${esc(draft.planSummary)}</p>`:''}
    ${draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:''}
    <div class="pf-tools">
      <button type="button" class="small-link" data-detail="facts">核对依据</button>

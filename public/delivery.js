@@ -17,9 +17,9 @@ export function writingGuide(item,angle=planAngle(item),locked=false){
   const times=compact?'用 0–3s、3–9s、9–15s 三个连贯镜头。可在同镜内连续做动作，沿用机位与样件。首镜 3 秒，后两镜每镜英文不超过 11 词。重要演示不能删，确有需要可加镜。':
     !locked&&!specified&&(!r.first_seconds||r.first_seconds===3)&&r.duration_mode==='exact'&&n>=6&&n<=30&&n%3===0&&!/指定分镜|每镜|按以下|按下列|共\s*[一二三四五六七八九十\d]+\s*镜/.test(item.brief)?
     '请按 '+Array.from({length:n/3},(_,i)=>i*3+'–'+(i+1)*3+'s').join('、')+' 逐镜写全，每个时间段各占 shots 的一项。':'';
-  const budget=/^en/.test(r.language)?'每3秒英文控制在 '+Math.min(7,Math.floor(r.max_wpm/20))+' 词以内。':'';
-  return [factReview(item).guide,locked?'优先保持已指定的开头、正文与动作，切勿为换角度改动对照。':angleGuide(angle),'交付要求：'+describeSpecs(r)+'。时间从0开始连续覆盖，duration_seconds 必须等于末镜结束秒数。',times,budget,
-    r.opening_pair?'只写一份共同正文。A 是 hook_line，必须原样放在 0–3 秒首镜。B 是一句不同的开场，仅放在 hook_ab_variants 的 hook_line。B 不得进入任何一镜的正文。两句都要能与相同的第二镜自然衔接。':'',
+  const budget=/^en/.test(r.language)?'英文首句每版上限 '+Math.min(7,Math.floor((r.first_seconds||3)*r.max_wpm/60))+' 词，每镜词数不得超过镜头秒数 × '+r.max_wpm+' ÷ 60。':'';
+  return [locked?'优先保持已指定的开头、正文与动作，切勿为换角度改动对照。':angleGuide(angle),'交付要求：'+describeSpecs(r)+'。时间从0开始连续覆盖，duration_seconds 必须等于末镜结束秒数。',times,budget,
+    r.opening_pair?'只写一份共同正文。A 是 hook_line，必须原样放在首镜。B 是一句不同的开场，仅放在 hook_ab_variants 的 hook_line。B 不得进入任何一镜的正文。两句都要能与相同的第二镜自然衔接。':'',
     '逐镜写可拍动作，口播使用指定语言。只用已有资料；商品信息若相互矛盾，避开争议点，先说明需要核对的内容。'].filter(Boolean).join('\n');
 }
 const text=x=>String(x||'').trim();

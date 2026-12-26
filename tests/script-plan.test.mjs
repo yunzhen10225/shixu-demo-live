@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseProductRequest} from '../public/product-brief.js';
+import {stagePayload} from '../companion/product-workflow.mjs';
+import {stagePrompt} from '../companion/product-stage.mjs';
+import {buildContext,readStrategy} from '../lib/stage.mjs';
+import {previewPlan} from '../public/script-plan.js';
+
+function fixture(extra,task='写满15秒英文脚本，A/B 只改首句'){
+  const req=parseProductRequest('新品：车用置物架，面向美国 TikTok，先调研再'+task+'。\n'+extra);
+  return {...req,id:'work-fixture',drafts:[],research:{workId:'work-fixture',id:'r1',revision:1,structured:{
+    pains:[{tag:'会挡住后门吗',summary_zh:'不能带入的推论'}],real_scenes:[{scene_name:'停车后'}],
+    stage0_verdict:{rationale:'安装只需5秒，承重9999kg，不能带入'}
+  }}};
+}
+const context=p=>buildContext(p,readStrategy(p.work),[],{max_duration_seconds:15});
+test('原资料保存在作品和调研，不会通过旧报告、标签或通用模板绕回写稿',()=>{
+  const item=fixture('卖家标注：Waterproof, 777lbs capacity, 0-6" Adjustable. Not compatible with 2018 Sport.');
+  const p=stagePayload(item,'script');
+  assert.match(p.previous_results[0].structured.stage0_verdict.rationale,/9999/);
+  assert.match(item.brief,/777/);
+  const {systemPrompt,userPrompt}=context(p);
+  assert.doesNotMatch(systemPrompt,/2–3 个不同备选/);
+  assert.match(systemPrompt,/唯一的 B/);
+  for(const input of [userPrompt,stagePrompt(p,{text:'方法'})]){
+    assert.doesNotMatch(input,/777|Waterproof|9999|0-6|不能带入/i);
+    assert.match(input,/Not for 2018 Sport/);
+    assert.match(input,/停车后/);
+    assert.match(input,/会挡住后门吗/);
+  }
+  assert.equal(p.work.plan_summary,previewPlan(item));
+  assert.deepEqual(JSON.parse(userPrompt).第二镜必须出现的卖家限定字幕,['Not for 2018 Sport']);
+});
+test('无实测就不要求机械演示，补证后仅取有出处的实测，拒绝项不从旧标签回流',()=>{
+  const item=fixture('商品说明：Fold-up carrier, 550lbs capacity, US Domestic Vehicles Only.');
+  const angle={key:'action',action:'按下锁销',label:'活动空间'};
+  assert.doesNotMatch(context(stagePayload(item,'script','',angle)).userPrompt,/按下锁销|550/);
+  item.factNotes=[{kind:'measured',claim:'样车停稳后后门可打开',source:'视频1'},
+    {kind:'measured',claim:'可以飞'}, {kind:'rejected',claim:'550lbs',source:'样车记录'}];
+  const {userPrompt}=context(stagePayload(item,'script','',angle));
+  assert.match(userPrompt,/样车停稳后后门可打开/);
+  assert.doesNotMatch(userPrompt,/可以飞|550lbs/);
+});
+test('改稿保留指定镜头、锁定台词和上版，常规创作仍有多开头和结尾',()=>{
+  const item=fixture('卖家标注：No motor included.','写满15秒英文脚本，固定四个镜头');
+  item.drafts.push({structured:{shots:[{voiceover:'Original voice'}]}});
+  const p=stagePayload(item,'script','只换结尾',undefined,true);
+  p.work.locked_opening={a:'Before packing?',b:'Open it?'};
+  const {userPrompt,systemPrompt}=context(p);
+  assert.match(userPrompt,/Before packing/);
+  assert.match(userPrompt,/Original voice/);
+  assert.match(userPrompt,/只换结尾/);
+  assert.doesNotMatch(userPrompt,/三个连贯镜头/);
+  assert.doesNotMatch(systemPrompt,/2–3 个不同备选/);
+  assert.match(context({work:{module:'script',title:'普通创作'}}).systemPrompt,/2–3 个不同备选/);
+});
