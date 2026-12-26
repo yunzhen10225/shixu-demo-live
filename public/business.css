@@ -55,3 +55,9 @@
 [data-theme=dark] .biz a,[data-theme=dark] .biz-pair b{color:var(--accent)}
 [data-theme=dark] .biz-segment button:not([aria-pressed=true]){color:inherit}
 [data-theme=dark] .ux-business .topbar button{color:inherit}
+
+.biz-scripts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;margin:10px 0}
+.biz-scripts p,.biz-scripts+details p{white-space:pre-line}
+.biz-scripts summary{color:var(--green);font-weight:600}
+[data-theme=dark] .biz-scripts summary{color:var(--accent)}
+.biz-sample-scripts{border-top:1px solid var(--line);padding-top:10px}

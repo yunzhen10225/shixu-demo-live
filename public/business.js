@@ -84,10 +84,36 @@ export function businessAction(state,body,now=Date.now()){
       if(action==='plan') log('锁定单变量实验',prettyPlan(session.plans[0]));
     }else{
       requireOk(plan && plan.id===body.planId && !plan.closed,'本轮实验已变更，请刷新。');
-      if(action==='bind'){
+      if(action==='scripts'){
+        requireOk(!plan.scripts&&!plan.pairs.length,'本轮已经有执行稿或对照记录，请在新一轮调整。');
+        const before=String(body.before||'').trim(),after=String(body.after||'').trim();
+        const evidence=String(body.evidence||'').trim();
+        requireOk(before.length+after.length>0 && before.length<=4000 && after.length<=4000 && evidence.length<=1200,'请填写两组共用的脚本内容。');
+        requireOk(!['queued','running'].includes(w.status),'请等待本次生成结束后再保存。');
+        const versions=['a','b'].map((group,i)=>({
+          id:'res-pair-'+uid(),workId:w.id,module:'script',status:'ready',created_at:at,
+          revision:(w.revision||0)+i+1,mode:'experiment',stale:true,planId:plan.id,group,
+          summary:group.toUpperCase()+' 组执行稿 · '+variables[plan.variable]+' · '+plan[group].slice(0,42),
+          report:[before,plan[group],after].filter(Boolean).join('\n\n'),
+          basis:{platform:w.platform,inputs:[]},method_ids:[]
+        }));
+        // Reference versions are selectable for actual publications without approving a generation stage.
+        plan.scripts={a:versions[0].id,b:versions[1].id,evidence,at};
+        state.results.unshift(...versions);
+        w.revision=versions[1].revision;
+        w.updated_at=at;
+        for(const r of versions)record(state,w,'人工','登记实验执行稿 · '+r.group.toUpperCase()+' · v'+r.revision,
+          [r.report,evidence,'经营实验用稿，未运行生成或通过制作检查。'],{result_id:r.id,output_id:r.id});
+      }else if(action==='bind'){
         const {aId,bId,confirmed}=body;
         requireOk(aId&&bId&&aId!==bId&&[aId,bId].every(id=>report.snapshotIds.includes(id)),'请从本目标范围内选择两条不同的发布记录。');
         requireOk(confirmed===true,'请先核对两条成片是否只改变了计划变量。');
+        if(plan.scripts){
+          for(const [id,group] of [[aId,'a'],[bId,'b']]){
+            const s=state.snapshots.find(s=>s.id===id);
+            requireOk(s?.result_id===plan.scripts[group],'这条视频与 '+group.toUpperCase()+' 组执行稿不匹配，请核对脚本版本。');
+          }
+        }
         const changed={...plan,aId,bId,confirmed:true};
         const outcome=measure(state,session,changed,report,now);
         const records=observations(state,[aId,bId]);

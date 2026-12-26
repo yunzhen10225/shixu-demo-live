@@ -75,3 +75,32 @@ test('首页、作品入口和助手共用锁定方案，不给出改动其他�
  const active=action(s,bind,now);
  assert.match(sessionDiagnosis(s,active,now).next,/复测/);
 });
+
+test('已有正文组合成两版实验稿，不能互换 A/B、不能在计划中偷改变量，不覆盖创作稿',()=>{
+  const s=fixture();
+  const before=s.results[0].id;
+  s.works[0].revision=3;
+  const body={action:'scripts',before:'同一俯拍画面',after:'0–3 秒以后正文一致',evidence:'官网商品页可核对'};
+  const v=action(s,body);
+  const p=v.plans[0];
+  const [a,b]=s.results;
+  assert.equal(a.revision,4);assert.equal(b.revision,5);
+  assert.equal(a.report.replace(plan.a,'变量'),b.report.replace(plan.b,'变量'));
+  assert.equal(a.id,p.scripts.a);assert.equal(b.id,p.scripts.b);
+  assert.equal(s.results.find(r=>!r.stale).id,before);
+  assert.throws(()=>action(s,body));
+  s.snapshots[0].result_id=b.id;s.snapshots[1].result_id=a.id;
+  s.snapshots=s.snapshots.filter(r=>r.id==='a'||r.id==='b');
+  assert.throws(()=>action(s,bind,now),/不匹配/);
+  s.snapshots[0].result_id=a.id;s.snapshots[1].result_id=b.id;
+  const compared=action(s,bind,now);
+  assert.equal(compared.plans[0].pairs[0].outcome.delta,1.6);
+});
+test('预算到顶时不推荐继续投放，不同币种不能直接比较广告费',()=>{
+  const s=fixture();
+  s.business[0].goal={...s.business[0].goal,traffic:'paid',currency:'USD',budget:5};
+  s.snapshots=s.snapshots.slice(0,2).map((r,i)=>({...r,ad_cost:5,traffic_source:'广告',currency:i?'EUR':'USD'}));
+  const v=action(s,bind,now);
+  assert.equal(v.plans[0].pairs[0].outcome.status,'blocked');
+  assert.match(sessionDiagnosis(s,v,now).next,/暂停/);
+});

@@ -435,7 +435,8 @@ function renderLegacyResult(r,w,isLatest,isFocused=false){
 function renderResultCard(r,w,{isLatest=false,isFocused=false}={}){
  const st=r.structured;
  let inner='';
- if(st?.kind==='needs')inner=renderNeedsStructured(st,r,w,isLatest,isFocused);
+ if(r.mode==='experiment')inner=`<p class="brief" style="white-space:pre-line">${esc(r.report)}</p>`;
+ else if(st?.kind==='needs')inner=renderNeedsStructured(st,r,w,isLatest,isFocused);
  else if(st?.kind==='script')inner=renderScriptStructured(st,r,w,isLatest,isFocused);
  else if(st&&Array.isArray(st.sections)&&st.sections.length)inner=renderGenericStructured(st,r,w,isLatest);
  else inner=renderLegacyResult(r,w,isLatest,isFocused);
@@ -444,7 +445,7 @@ function renderResultCard(r,w,{isLatest=false,isFocused=false}={}){
  const firstSentence=st?.kind==='needs'&&rawSummary.length>56?(rawSummary.match(/^[^。！？!?]+[。！？!?]?/)?.[0]||rawSummary.slice(0,56)+'…'):rawSummary;
  const verdictDecision=st?.kind==='needs'?st.stage0_verdict?.decision:'';
  const verdictPill=verdictDecision?`<span class="badge ${verdictDecision==='推进'?'ready':'waiting'}" style="margin-left:4px">${verdictDecision==='推进'?'✅':'待补证'===verdictDecision?'◷':'⛔'} ${esc(verdictDecision)}</span>`:'';
- return `<section class="panel ${(isLatest||isFocused)?'sx-result-hero':'sx-result-archived'}"><div class="result-head"><div><div class="sx-result-title-row"><h3>${esc(firstSentence)}</h3>${verdictPill}${modePill}</div><small>${esc(moduleName(r.module))} · v${r.revision} · ${when(r.created_at)}${r.latency_ms?` · ${(r.latency_ms/1000).toFixed(1)}s`:''}</small></div>${r.failed?'未完成':badge(r.stale?'muted':'ready',r.stale?'旧版本归档':isLatest?'当前结果':'已保存')}</div>${r.breakdown_input?`<p class="hint">输入范围：${r.breakdown_input.image_asset_ids.length?`已附 ${r.breakdown_input.image_asset_ids.length} 张静帧；`:'无静帧；'}执行器未播放原视频、未听音。</p>`:''}${inner}${r.next&&!st?`<div class="note">下一步：${esc(r.next)}</div>`:''}</section>`;
+ return `<section class="panel ${(isLatest||isFocused)?'sx-result-hero':'sx-result-archived'}"><div class="result-head"><div><div class="sx-result-title-row"><h3>${esc(firstSentence)}</h3>${verdictPill}${modePill}</div><small>${esc(moduleName(r.module))} · v${r.revision} · ${when(r.created_at)}${r.latency_ms?` · ${(r.latency_ms/1000).toFixed(1)}s`:''}</small></div>${r.failed?'未完成':badge(r.stale?'muted':'ready',r.mode==='experiment'?'实验用稿':r.stale?'旧版本归档':isLatest?'当前结果':'已保存')}</div>${r.breakdown_input?`<p class="hint">输入范围：${r.breakdown_input.image_asset_ids.length?`已附 ${r.breakdown_input.image_asset_ids.length} 张静帧；`:'无静帧；'}执行器未播放原视频、未听音。</p>`:''}${inner}${r.next&&!st?`<div class="note">下一步：${esc(r.next)}</div>`:''}</section>`;
 }
 const navItems=[['home','工作台','home'],['tasks','作品任务','film'],['diagnosis','复盘与诊断','chart'],['library','素材库','library'],['methods','方法库','book'],['settings','设置','settings']];
 const stageNames={needs:'需求调研',script:'脚本分镜',production:'制作准备',review:'发布复盘',ads:'投流诊断',shop:'店铺诊断',breakdown:'视频拆解',score:'脚本盲评'};
@@ -730,6 +731,7 @@ function detail(){
  <div class="details sx-dual-workspace"><section class="sx-detail-main">
  ${viewStage==='breakdown'?`<div class="rm-cta"><strong>按参考视频的动作和节奏制作</strong>${remakeButton(w.id,'用 Hypit 复刻')}</div>`:''}
  ${error?.failed&&!isRunning?`<div class="note" role="alert">${esc(error.report)}
+  ${state.business?.some(s=>s.workId===w.id)?`<p><button class="small-link" data-route="business" data-focus-work="${esc(w.id)}">回到经营实验，使用已有脚本</button></p>`:''}
  ${focusedResult?`<p>下方保留的是上次成功生成的结果。</p>${!isPreviewingOther?`<button class="btn small" data-run="${esc(w.id)}">重新生成</button>`:''}`:''}</div>`:''}
  ${focusedResult||isRunning||unavailable?desk+mainHero:mainHero+desk}
  ${runningWithPrev}<div class="sx-folds">${briefFold}${workflowFold}${historyFold}</div></section>
