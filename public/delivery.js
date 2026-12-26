@@ -1,3 +1,4 @@
+import {requestText} from './script-plan.js';
 import {factReview} from './product-facts.js';
 import {openingWarning,planAngle,angleGuide} from './creative-angle.js';
 import {assessScript,requirementsFor} from './delivery-check.js';
@@ -12,7 +13,7 @@ export function describeSpecs(r){
 }
 export function shotLayout(item,r,locked){
   const n=r.max_duration_seconds;
-  const specified=/指定分镜|分镜表|每镜|按以下|按下列|[一二三四五六七八九十\d]+\s*(?:个)?(?:分镜|镜头|镜)|一镜到底|[3-9]\s*[-–—~至到]\s*\d+/.test(item.brief.split(/资料[:：]/)[0]);
+  const specified=/指定分镜|分镜表|每镜|按以下|按下列|[一二三四五六七八九十\d]+\s*(?:个)?(?:分镜|镜头|镜)|一镜到底|[3-9]\s*[-–—~至到]\s*\d+/.test(requestText(item.brief).replace(item.title||'', ''));
   const compact=n===15&&r.duration_mode==='exact'&&(!r.first_seconds||r.first_seconds===3)&&!locked&&!specified;
   return {compact,specified};
 }

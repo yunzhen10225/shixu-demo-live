@@ -1,4 +1,4 @@
-import {directorInput,directingRules} from '../public/script-plan.js';
+import {directorInput,directingRules,placeCaption} from '../public/script-plan.js';
 import {randomUUID} from 'node:crypto';
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
@@ -27,6 +27,7 @@ export function stagePrompt(payload,methods){
 function resultOf(kind,raw,payload,verifiedSearch){
   const {summary,report,...structured}=raw;
   structured.kind=kind;
+  if(kind==='script')placeCaption(payload.work,structured);
   if(kind==='needs'){
     structured.stage0_verdict.decision='待补证';
     const lines=payload.work.brief.split('\n');

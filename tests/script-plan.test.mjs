@@ -4,7 +4,7 @@ import {parseProductRequest} from '../public/product-brief.js';
 import {stagePayload} from '../companion/product-workflow.mjs';
 import {stagePrompt} from '../companion/product-stage.mjs';
 import {buildContext,readStrategy} from '../lib/stage.mjs';
-import {previewPlan} from '../public/script-plan.js';
+import {previewPlan,placeCaption} from '../public/script-plan.js';
 
 function fixture(extra,task='写满15秒英文脚本，A/B 只改首句'){
   const req=parseProductRequest('新品：车用置物架，面向美国 TikTok，先调研再'+task+'。\n'+extra);
@@ -63,11 +63,39 @@ test('先写定资料镜头和缺件原句，不从缺件推断旧件复用，�
   assert.match(end.visual,/均未知/);
   const rack=fixture('商品资料：Folding rack for 2" receiver.');
   const beats=stagePayload(rack,'script').work.script_plan.beats;
-  assert.match(beats[1].visual,/数值只出现于资料字幕/);
+  assert.match(beats[1].visual,/资料字幕由工作台另排/);
   assert.match(beats[2].visual,/原状/);
   for(const item of [{...kit,brief:kit.brief.replace('先调研','固定四个镜头，先调研')},
     {...kit,factNotes:[{kind:'measured',claim:'已拍摄实物',source:'同款视频'}]}]){
     assert.equal(stagePayload(item,'script').work.script_plan.beats,undefined);
   }
   assert.equal(stagePayload(kit,'script','改稿',undefined,true).work.script_plan.beats,undefined);
+});
+
+test('资料字幕先分离，模型收不到尺寸和替换编号，也不改动生成的口播与实物结果',()=>{
+  for(const [line,angle,pattern] of [
+    ['商品说明：Outdoor rack for 3" receiver.', 'action',/3"/],
+    ['卖家说明：Replacement for Part M12-34567-001.', 'trace',/M12-34567-001/]
+  ]){
+    const item=fixture(line);
+    if(angle==='action'){
+      item.title='3 英寸方口收纳架';
+      item.brief=item.brief.replace('车用置物架',item.title);
+    }
+    if(angle==='trace'){
+      item.title='M12-34567-001 置物架';
+      item.brief=item.brief.replace('车用置物架',item.title);
+    }
+    const p=stagePayload(item,'script','',{key:angle,label:'核对',action:'手指比对'});
+    for(const msg of [context(p).userPrompt,stagePrompt(p,{text:'方法'})])
+      assert.doesNotMatch(msg,/3 英寸|3\\"|M12-34567-001/);
+    assert.match(p.work.script_plan.caption,pattern);
+    const shot={visual:'指向资料',voiceover:'Look here.',visible_result:'位置可见'};
+    placeCaption(p.work,{shots:[{},shot]});
+    assert.match(shot.visual,pattern);
+    assert.equal(shot.source_caption,p.work.script_plan.caption);
+    assert.equal(shot.visible_result,'位置可见');
+    assert.equal(shot.voiceover,'Look here.');
+    assert.equal(stagePayload(item,'script','只改开场',undefined,true).work.script_plan.caption,undefined);
+  }
 });

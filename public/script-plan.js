@@ -2,6 +2,7 @@ import {sourceBoundaries,sourceRows} from './source-boundaries.js';
 
 const clean=s=>typeof s==='string'?s.trim():'';
 const material=/(?:^|[\r\n。;；，,])\s*(?:商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|评论原文|参考来源|参考链接|资料来源|资料|证据|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|产品页|商品链接)[:：]/;
+export const requestText=brief=>clean(brief).split(material,1)[0];
 const uniq=values=>[...new Set(values.filter(Boolean))];
 const reasons=rows=>uniq(rows.map(x=>x.reason));
 export function planSummary({required,withheld,measured}){
@@ -47,7 +48,7 @@ export function scriptPlan(item,angle,locked){
   let action=angle?.action;
   if(untested&&angle?.key==='action')action='拍未安装样件的静态局部和连接位置，手指沿轮廓移动，下一镜对照车辆或使用空间。';
   if(disputed)action='从车型例外切入，再沿货箱指明长度的起止位置，提醒买家核对自己的货箱长度。全程不露读数。';
-  const task=clean(item.brief).split(material,1)[0].replace(/https?:\/\/\S+/ig,'').replace(item.title,()=>remove(item.title));
+  const task=requestText(item.brief).replace(/https?:\/\/\S+/ig,'').replace(item.title,()=>remove(item.title));
   const plan={
     title:remove(item.title),
     buyer:{question:remove(research?.pains?.[0]?.tag),scene:remove(research?.real_scenes?.[0]?.scene_name)},
@@ -114,4 +115,41 @@ export function outline(plan,angle,language){
     {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),voiceover:literal},
     {time_range:'9–15s',visual:ending}
   ];
+}
+
+// Reserve the display copy before prompting. The writer only gets the action,
+// not the number to pronounce or a size it can turn into a measurement.
+const portSize=/\b\d+(?:\.\d+)?\s*(?:"|″|inch(?:es)?\b|mm\b|cm\b|英寸|毫米|厘米)/gi;
+const portLine=s=>/receiver|socket|connector|thread|adapter|接口/i.test(s)&&s.match(portSize);
+export function reserveCaption(plan,angle,task){
+  if(!plan.beats||/读出|逐字念|念出|口播.{0,8}(?:编号|零件号|尺寸)/.test(task))return task;
+  const label=plan.subtitle.filter(portLine);
+  const code=angle.key==='trace'&&!label.length?plan.seller.identifiers[0]:'';
+  if(!label.length&&!code)return task;
+  const caption=[...label,code?'Reference: '+code:''].filter(Boolean).join(' · ');
+  plan.caption=caption;
+  plan.subtitle=plan.subtitle.filter(s=>!label.includes(s));
+  const identifiers=plan.seller.identifiers;
+  const redact=s=>{
+    let text=s;
+    for(const k of identifiers)text=text.replaceAll(k,'参考编号');
+    if(label.length)text=text.replace(portSize,'');
+    return text.trim();
+  };
+  plan.title=redact(plan.title);
+  plan.buyer={question:redact(plan.buyer.question),scene:redact(plan.buyer.scene)};
+  plan.seller.identifiers=[];
+  plan.beats[1].visual=label.length?
+    '样件静置，指向商品说明中需要核对的接口类型。资料字幕由工作台另排，只展示核对位置。':
+    '拍旧件标识与资料编号的核对位置，参考编号由工作台加在资料一侧。';
+  plan.beats[1].voiceover=label.length?'Compare your connector with the listed requirement.':'Compare the original number with the listing.';
+  return redact(task);
+}
+
+export function placeCaption(work,script){
+  const caption=work.script_plan?.caption;
+  const shot=script?.shots?.[1];
+  if(typeof caption!=='string'||!caption||typeof shot?.visual!=='string'||!shot.visual.trim())return;
+  shot.source_caption=caption;
+  shot.visual+='　商品资料字幕「'+caption+'」';
 }
