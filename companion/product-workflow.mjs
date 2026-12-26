@@ -1,5 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {advice,draftCheck,diffDraft,specs,shotLayout,writingGuide,noteKinds} from '../public/delivery.js';
+import {purchaseDirection} from '../public/purchase-direction.js';
+import {compareCreativeDrafts} from '../public/creative-comparison.js';
 import {scriptPlan,outline,reserveCaption} from '../public/script-plan.js';
 import {planAngle} from '../public/creative-angle.js';
 import {saveRecord,lastRecord} from '../public/product-record.js';
@@ -13,6 +15,7 @@ const nonempty=x=>Array.isArray(x)&&x.length>0;
 export const productLink=id=>'https://shixu-demo-live.vercel.app/?view=assistant&product='+encodeURIComponent(id);
 const labels={needs:'调研',script:'脚本'};
 const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
+export const rotateRequest='换购买动机。以另一个买家决策重新设计处境、证明动作和结尾。各稿内部仍按原要求做对照。';
 export function stagePayload(item,kind,change='',angle,locked=false){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
@@ -26,20 +29,30 @@ export function stagePayload(item,kind,change='',angle,locked=false){
     const selected=angle||planAngle(item);
     const {plan,task,summary}=scriptPlan(item,selected,locked);
     const r=work.creative_requirements;
+    const rotate=change===rotateRequest;
+    const past=item.drafts?.at(-1);
+    const m=locked?undefined:purchaseDirection(plan,past,rotate);
+    const direction=m?{...selected,key:m.key,label:m.question,action:m.proof}:selected;
     if(!plan.measured.length&&r.opening_pair&&shotLayout(item,r,locked).compact){
-      plan.beats=outline(plan,selected,r.language);
+      plan.beats=outline(plan,direction,r.language,m);
       if(plan.beats)plan.focus=plan.beats[0].opening+'。'+plan.beats[2].visual+'。';
     }
-    const request=reserveCaption(plan,selected,task);
+    if(m){
+      plan.motive=m;
+      plan.focus=m.proof;
+    }
+    const request=reserveCaption(plan,direction,task);
     work.script_plan=plan;
     work.plan_summary=summary;
-    work.brief=request+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...selected,action:plan.focus},locked);
+    work.brief=request+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...direction,action:plan.focus},locked);
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
     work.strategy={...work.strategy,scene,pain,priority:'先展示实际动作，再解释使用场景，最后给出选择建议。'};
     previous_results.push({id:prior.id,workId:id,module:'needs',revision:prior.revision,structured:data});
-    if(change){
+    if(rotate){
+      work.brief+='\n'+rotateRequest;
+    }else if(change){
       work.prior_draft=item.drafts.at(-1)?.structured||'';
       work.brief+='\n对上版脚本的修改要求：'+change;
     }
@@ -88,7 +101,7 @@ export function createProductFlow(ops,{stage,businessContext}){
       {...d,check:draftCheck(item,d),changes:diffDraft(item.drafts[i-1]?.structured,d.structured)});
     if(full){
       value.cost=costSummary(item);
-      value.locked=!!ctx?.opening;
+      value.locked=!!(ctx?.opening||ctx?.planId);
     }
     value.businessAt=ctx?.updated;
     value.next=advice(value,ctx);
@@ -167,8 +180,11 @@ export function createProductFlow(ops,{stage,businessContext}){
     if(active.has(id)||!['done','error'].includes(item.phase)||item.drafts.length!==version)throw Error('任务状态已变化，请刷新后再操作。');
     change=asText(change);
     if(rotate){
-      if(item.phase!=='done'||businessContext?.(id)?.opening)throw Error('实验已锁定或脚本未完成，暂不能换角度。');
-      change='换个角度。围绕新的购买问题重新安排首镜动作与正文，保留商品证据边界及原任务的格式要求。';
+      const ctx=businessContext?.(id);
+      if(item.phase!=='done'||ctx?.opening||ctx?.planId)throw Error('实验已锁定或脚本未完成，暂不能换角度。');
+      const prior=item.drafts.at(-1);
+      if(prior?.motive&&!purchaseDirection(scriptPlan(item).plan,prior,true))throw Error('尚无第二个有依据的购买问题，请先补充产品资料。');
+      change=rotateRequest;
     }
     if(repair){
       const draft=item.drafts.at(-1);
@@ -206,8 +222,8 @@ export function createProductFlow(ops,{stage,businessContext}){
         if(!current(item))throw Error('changed');
         item.phase=kind;
         const context=businessContext?.(id);
-        const script=kind==='script',rotate=change.startsWith('换个角度。');
-        const locked=!!context?.opening||!!change&&!rotate;
+        const script=kind==='script',rotate=change===rotateRequest;
+        const locked=!!(context?.opening||context?.planId)||!!change&&!rotate;
         let angle;
         if(script&&!locked){
           const recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
@@ -238,7 +254,8 @@ export function createProductFlow(ops,{stage,businessContext}){
         }else{
           const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
             requirements:specs(item),plan:context?.opening,angle:angle&&input.work.script_plan.focus?{...angle,action:input.work.script_plan.focus}:angle,
-            planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
+            motive:input.work.script_plan.motive,planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
+          if(item.drafts.length)draft.comparison=compareCreativeDrafts(item.drafts.at(-1),draft);
           const check=draftCheck(item,draft);
           draft.checked={seconds:check.seconds,errors:check.errors,warnings:check.warnings};
           item.drafts.push(draft);

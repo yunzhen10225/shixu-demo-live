@@ -1,5 +1,5 @@
 import {businessReply,businessAsk} from './business-view.js';
-import {previewPlan} from './script-plan.js';
+import {previewPlan,previewMotive} from './script-plan.js';
 import {describeSpecs} from './delivery.js';
 import {parseProductRequest} from './product-brief.js';
 import {queueHtml,cloudRequest,projectUrl,signIn,mountProducts} from './product-agent.js';
@@ -47,7 +47,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
    const w=list.find(w=>w.id===activeId);
    const r=w&&getState().results.find(r=>r.workId===w.id);
    $('recent').innerHTML=list.slice(0,6).map(w=>`<button class="fa-history" data-history="${esc(w.id)}"><b>${esc(w.title)}</b><small>${esc(tasks[w.module]||'作品')} · ${w.status==='running'?'运行中':w.status==='draft'?'草稿':'查看结果'}</small></button>`).join('')||'<p>在这里提交的任务会保存在当前浏览器的作品列表里。</p>';
-   const planText=draft?.module==='product'?previewPlan(draft):'';
+   const planText=draft?.module==='product'?[previewMotive(draft),previewPlan(draft)].filter(Boolean).join('　'):'';
    $('conversation').innerHTML=command?.key==='business'?businessReply(getState(),command.id,command.text):command?.key==='products'?`<section class="fa-card">${queueHtml('wide')}</section>`:command?
     `<div class="fa-ask">${esc(command.text)}</div><section class="fa-card"><h3>接下来可以在这里操作</h3><div class="actions">${workspaceButton(command.key)}</div></section>`:
     draft?

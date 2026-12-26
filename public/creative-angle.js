@@ -24,7 +24,7 @@ export function planAngle(item,recent=[],rotate=false){
 }
 export function angleGuide(angle){
  return '本次拍摄切入点（服从用户指定动作、已锁定首句和实验）：“'+angle.label+'”。'+angle.action+
- ' A/B 围绕同一镜头，A 直接说具体物件或动作，B 提出另一种买家疑问。避免以 Check、Stop guessing、Make sure 等通用提醒起句。'+
+ ' A/B 围绕同一镜头，A 从具体动作或物件切入，B 对同一购买决定给出不同的切入理由。避免以 Check、Stop guessing、Make sure 等通用提醒起句。'+
  (angle.starts?.length?'近期已用首词 '+angle.starts.join('、')+'，如无指定台词，请换一种叙述和画面。':'');
 }
 export function openingWarning(angle,script){

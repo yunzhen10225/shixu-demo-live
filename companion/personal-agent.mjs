@@ -1,7 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {parseProductRequest} from '../public/product-brief.js';
 import {costExample,costLine,formatSummary,lastRecord,readRecord,sourceKinds} from '../public/product-record.js';
-import {previewPlan} from '../public/script-plan.js';
+import {experimentLines,motiveLines} from '../public/purchase-direction.js';
+import {previewPlan,previewMotive} from '../public/script-plan.js';
 import {factReview,sourceLinks} from '../public/product-facts.js';
 import {describeSpecs,noteKinds,specs} from '../public/delivery.js';
 import {productLink} from './product-workflow.mjs';
@@ -21,17 +22,22 @@ function guidance(item){
   if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(specs(item,draft))+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
   if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
   if(draft?.planSummary)lines.push('本版写稿依据 · '+draft.planSummary);
-  if(draft?.angle)lines.push('切入点 · '+draft.angle.label+'。'+draft.angle.action);
+  if(draft?.motive){
+    lines.push(...motiveLines(draft));
+    if(!item.locked&&draft.motive.next)lines.push('另一条思路 · '+draft.motive.next);
+    if(!item.locked&&experimentLines(draft).length)lines.push('输入「看实验设计」查看只改证明画面的方案，不消耗模型额度。');
+  }else if(draft?.angle)lines.push('切入点 · '+draft.angle.label+'。'+draft.angle.action);
   if(check?.flags?.length)lines.push('商品核对 · '+check.flags[0].message+'（'+check.flags[0].source.slice(0,72)+'）');
   const pace=check?.warnings?.filter(w=>w.includes('7 词的写作目标'));
   if(pace?.length)lines.push('开场试读 · '+pace.map(w=>w.split('，')[0]).join('、')+'。建议各缩至 7 词内。');
   if(item.cost&&draft)lines.push('制作 · '+item.cost.shots+' 镜 · '+formatSummary(item.cost));
-  if(draft?.changes?.length)lines.push('本次变化 · '+draft.changes.join('，').slice(0,250));
+  if(draft?.comparison)lines.push('与上一版相比 · '+draft.comparison.explanation);
+  else if(draft?.changes?.length)lines.push('本次变化 · '+draft.changes.join('，').slice(0,250));
   const note=item.notes?.at(-1);
   if(note&&noteKinds[note.kind])lines.push('第 '+note.version+' 版 · '+noteKinds[note.kind]+' · '+note.reason);
   if(item.phase==='done'){
     lines.push('「查看证据」或「查看成本」可查明细和填写方法。记录判断用「仅本次：原因」「个人偏好：原因」「待验证假设：原因」。');
-    lines.push('生成新版会调用 1 次模型。输入「改稿：具体要求」'+(item.locked?'，当前已锁定首句。':'或「换个角度」。'));
+    lines.push('生成新版会调用 1 次模型。输入「改稿：具体要求」'+(item.locked?'，当前已有锁定实验。':draft?.motive&&!draft.motive.next?'。':'或「换购买动机」。'));
     if(note&&noteKinds[note.kind])lines.push('输入「撤回经验」停止引用。');
     const n=item.suggestions?.[0];
     if(n)lines.push('同市场参考 · '+n.title+'（'+noteKinds[n.kind]+'）'+n.reason+'。不自动采用。');
@@ -142,7 +148,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
       const parsed=products&&parseProductRequest(ask);
       if(parsed)return offer(thread,1,'新品 · 确认计划',[
         parsed.title,parsed.market+' · '+parsed.platform+' · '+describeSpecs(parsed.creative_requirements),
-        ...[previewPlan(parsed)].filter(Boolean),
+        ...[previewMotive(parsed),previewPlan(parsed)].filter(Boolean),
         '调研买家需求 → 写分镜脚本 → 保存到同一件作品。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。只生成探索稿。',ask
       ],ask);
       return offer(thread,1,ask?'核对问题':'新对话',[ask||'试试「新品：产品名，面向美国 TikTok，调研后写 15 秒英文脚本」。'],ask);
@@ -165,6 +171,15 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
         shown.map((w,i)=>(i+1)+'. '+String(w.title||'未命名').slice(0,80)+' · '+(labels[w.status]||'状态待核对')).join('\n'),
         '可以继续输入「只看草稿」「只看待确认」或「查看任务」。本次未调用模型。'
       ],'',true);
+    }
+    if(context.workId&&products&&/^(?:查看|看)?实验设计$/.test(local)){
+      const item=products.get(context.workId),draft=item?.drafts?.at(-1);
+      if(!draft||item.stale||draft.version!==context.version)return offer(thread,round,'请重新查看新品',['脚本版本已变化，请打开最新作品。'], '',true,item);
+      const lines=item.locked?['当前已有锁定实验，请按原计划执行。',...(readBusiness?.(item.id)||[])]:
+        !draft.check?.ok?['这版还有未解决的交付问题，请先修正。']:experimentLines(draft);
+      return offer(thread,round+1,'实验设计 · 第 '+draft.version+' 版',[item.title,...motiveLines(draft),
+        ...(lines.length?lines:['请先确定要核对的购买问题与证明镜头。']),
+        '到工作台「经营目标与视频数据」核对计划。此次查看不锁定实验，不调用模型。'],'',true,item);
     }
     if(context.workId&&products&&/^(?:查看成本|查看证据|撤回证据|(?:第\s*\d+\s*版)?成本\s*[:：]|(?:实测|样品实测|卖家标注|标注|已否定|否定)\s*[:：])/.test(question)){
       let item=products.get(context.workId);
@@ -199,14 +214,14 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     const product=products&&parseProductRequest(question);
     if(product&&!context.question)return offer(thread,round,'新品 · 确认计划',[
       product.title,product.market+' · '+product.platform+' · '+describeSpecs(product.creative_requirements),
-      ...[previewPlan(product)].filter(Boolean),
+      ...[previewMotive(product),previewPlan(product)].filter(Boolean),
       '工作台会保存原始要求、调研依据和脚本探索稿。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。'
     ],question);
     if(product||context.workId&&products){
       const edit=!product&&question.match(/^(?:改稿|修改脚本|重写脚本)[：:\s]+([\s\S]+)/);
       const resume=!product&&/^继续(执行|任务)?[。！]?$/.test(question);
-      const rotate=!product&&context.workId&&/^换个角度[。！]?$/.test(question);
-      if(rotate&&products.get(context.workId)?.locked)return offer(thread,round,'暂不能换角度',['实验已锁定首句，请保留对照条件。本次未调用模型。'],'',true,products.get(context.workId));
+      const rotate=!product&&context.workId&&/^(?:换个角度|换购买动机|换个购买动机)[。！]?$/.test(question);
+      if(rotate&&products.get(context.workId)?.locked)return offer(thread,round,'暂不能换角度',['实验已锁定，请保留对照条件。本次未调用模型。'],'',true,products.get(context.workId));
       const repair=!product&&context.workId&&/^修正问题[。！]?$/.test(question);
       const remember=!product&&context.workId&&question.match(/^(仅本次|个人偏好|待验证假设)[：:]\s*([\s\S]{1,360})$/);
       if(!product&&context.workId&&(remember||question==='撤回经验')){

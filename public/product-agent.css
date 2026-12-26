@@ -106,3 +106,9 @@
 .pf .pf-entry [role=alert],.pf-tools [role=alert]{font-size:13px;color:var(--pf-warn,#ad5a31)}
 .pf .pf-source{margin:15px 0 12px;border-left:3px solid var(--line);padding-left:14px}
 .pf .pf-source p{color:var(--pf-dim);font-size:13px}
+
+.pf .pf-motive{margin:12px 0;padding:14px 16px;background:var(--pf-soft);border-radius:12px;overflow-wrap:anywhere}
+.pf .pf-motive h4{margin:3px 0 8px;font-size:16px;line-height:1.5}
+.pf .pf-motive details{border-top:1px solid var(--line);margin:12px 0 8px;padding-top:9px}
+.pf .pf-motive summary{cursor:pointer;font-weight:600;color:var(--pf-tone)}
+.pf .pf-motive details a{display:inline-block;margin-top:10px}

@@ -1,4 +1,5 @@
 import {validateGoal,diagnose} from './business-engine.js';
+import {proofExperiment} from './purchase-direction.js';
 import {compareExperiment,validatePlan} from './business-experiment.js';
 import {record} from './process-log.js';
 import {selectReviewSamples} from './review-samples.js';
@@ -75,6 +76,13 @@ export function businessAction(state,body,now=Date.now()){
       if(action==='plan'){
         requireOk(!plan||plan.closed,'已有实验在进行，请先记录本轮决定。');
         const next={...validatePlan(body.plan),id:uid(),createdAt:at,reportId:saved.id,pairs:[]};
+        if(body.sourceDraftId){
+          const draft=state.results.find(r=>r.id===body.sourceDraftId&&r.workId===w.id&&r.module==='script'&&!r.stale&&!r.failed&&!r.checked?.errors?.length);
+          const proposal=proofExperiment(draft);
+          requireOk(proposal&&['variable','a','b'].every(k=>proposal[k]===next[k]),'引用的脚本或证明镜头已更新，请重新打开实验设计。');
+          next.sourceDraftId=draft.id;
+          next.sourceVersion=draft.version;
+        }
         session.plans.unshift(next);
         saved.report=alignedDiagnosis(report,next,null);
       }
@@ -95,7 +103,7 @@ export function businessAction(state,body,now=Date.now()){
           revision:(w.revision||0)+i+1,mode:'experiment',stale:true,planId:plan.id,group,
           summary:group.toUpperCase()+' 组执行稿 · '+variables[plan.variable]+' · '+plan[group].slice(0,42),
           report:[before,plan[group],after].filter(Boolean).join('\n\n'),
-          basis:{platform:w.platform,inputs:[]},method_ids:[]
+          basis:{platform:w.platform,inputs:plan.sourceDraftId?[plan.sourceDraftId]:[]},method_ids:[]
         }));
         // Reference versions are selectable for actual publications without approving a generation stage.
         plan.scripts={a:versions[0].id,b:versions[1].id,evidence,at};

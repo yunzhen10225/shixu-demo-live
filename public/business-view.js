@@ -1,3 +1,4 @@
+import {proofExperiment} from './purchase-direction.js';
 import {cloudPanel} from './cloud-business.js';
 import {diagnoseSamples} from './business-engine.js';
 import {comparePair} from './business-experiment.js';
@@ -60,10 +61,10 @@ function syncGoal(form){
     orders:'只计入能够归到该视频的订单。',ctr:'商品点击 ÷ 播放量。目标 3% 填 3。',conversion:'视频订单 ÷ 商品点击。目标 5% 填 5。'
   })[m];
 }
-function planForm(d){
-  const p=d.experiment;
+function planForm(d,proposal){
+  const p=proposal||d.experiment;
   return `<form class="biz-form" data-business-form="plan">
-    <p class="hint">拾序根据本轮诊断起草，可修改后锁定。计划保存前发布的视频只能回看。</p>
+    <p class="hint">${proposal?'来自当前脚本的证明画面对照。'+esc(proposal.fixed):'拾序根据本轮诊断起草，可修改后锁定。'}计划保存前发布的视频只能回看。</p>
     <div class="form-grid">${select('variable','唯一改动',variables,p.variable)}${select('metric','实验主指标',tests,p.metric)}</div>
     ${text('hypothesis','为什么值得试',p.hypothesis)}
     <div class="form-grid">${text('a','A · 对照',p.a)}${text('b','B · 变体',p.b)}
@@ -72,14 +73,14 @@ function planForm(d){
     <p class="hint">下单率按点击数计样本，其余按播放量。默认门槛可改，达到门槛只提示复测方向。</p>
     ${footer('锁定实验计划')}</form>`;
 }
-function scriptsForm(p){
-  const block=(name,label)=>`<label class="field">${label}<textarea rows="3" maxlength="4000" name="${name}" placeholder="写下两版共用的镜头、动作或口播"></textarea></label>`;
+function scriptsForm(p,proposal){
+  const block=(name,label)=>`<label class="field">${label}<textarea rows="3" maxlength="4000" name="${name}" placeholder="写下两版共用的镜头、动作或口播">${esc(proposal?.[name])}</textarea></label>`;
   return `<form class="biz-form" data-business-form="scripts">
     <p class="hint">两份稿只替换「${variables[p.variable]}」。保存后各自拥有一个脚本版本，便于关联视频。无需调用模型，也不会替换已有创作稿。</p>
     ${block('before',p.variable==='opening'?'开头的共用画面或拍摄说明（可选）':'变量之前的共用内容')}
     <div class="biz"><div class="biz-pair"><p><b>A</b> ${esc(p.a)}</p><p><b>B</b> ${esc(p.b)}</p></div></div>
     ${block('after',p.variable==='cta'?'结尾后的共用说明（可选）':'变量之后的共用内容')}
-    ${text('evidence','商品证据、调研出处和未核实事项（选填）','',false)}
+    ${text('evidence','商品证据、调研出处和未核实事项（选填）',proposal?.evidence||'',false)}
     ${footer('保存两版执行稿')}</form>`;
 }
 function scriptPair(state,p,active){
@@ -189,6 +190,8 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     if(!s)return head+`<section class="surface biz biz-intro">${bench}<h3>这轮最想改善哪个指标？</h3>
       <p>先选一个主目标。即使还没发布，也可以提前定好 A、B 两版的比较方法。</p>${button('goal','设定经营目标',true)}</section>`+panel;
     const d=sessionDiagnosis(state,s),p=s.plans[0],active=p&&!p.closed,rows=candidateRows(state,s,d);
+    const source=view.cloud&&!active&&state.results.find(r=>r.workId===w.id&&r.module==='script'&&!r.failed&&!r.stale&&!r.planId&&!r.checked?.errors?.length&&proofExperiment(r));
+    const suggestion=source&&proofExperiment(source);
     const script=state.results.find(r=>r.module==='script'&&r.workId===w.id&&!r.failed&&!r.stale);
     const data=active&&p.scripts?'':script?button('record','记录发布数据'):'';
     const pairReady=active&&(p.scripts?['a','b'].every(k=>rows.some(r=>r.script.id===p.scripts[k])):rows.length>=2);
@@ -197,8 +200,8 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     return head+`<div class="biz stack">${bench}
       <div class="biz-columns">${score(s.goal,d)}${insight(d,reportActions)}</div>
       <section class="surface" id="biz-test"><div class="between"><h2>单变量实验 <small>${active?'计划已锁定 · '+stamp(p.createdAt):'建议方案'}</small></h2>
-      <div class="actions">${active?button('close','记录决定'):button('plan',p?'计划下一轮':'制定实验',true)}</div></div>
-      ${active?planDetails(p)+scriptPair(state,p,true):`<p>${esc(d.experiment.hypothesis)}</p>${p?.closed?`<small>上轮决定 · ${decisions[p.closed.decision]}　${esc(p.closed.note)}</small>`:''}`}
+      <div class="actions">${active?button('close','记录决定'):(source?`<button type="button" class="btn small primary" data-biz="plan" data-source-draft="${esc(source.id)}">用第 ${esc(source.version)} 版做证明画面对照</button>`:'')+button('plan',source?'按诊断制定实验':p?'计划下一轮':'制定实验',!source)}</div></div>
+      ${active?planDetails(p)+scriptPair(state,p,true):`<p>${esc(suggestion?.hypothesis||d.experiment.hypothesis)}</p>${p?.closed?`<small>上轮决定 · ${decisions[p.closed.decision]}　${esc(p.closed.note)}</small>`:''}`}
       ${c?`<p>${['a','b'].map(k=>k.toUpperCase()+' · '+esc(p.pairs[0].records[k==='a'?0:1].video_id)).join('　　 ')}</p>${compareView(p,c)}`:''}
       ${active&&!c?`<p>${pairReady?'请核对 A、B 两组实际使用的成片。':!script&&!p.scripts?'可从作品生成脚本，也可以将现有正文和锁定的两组方案组合成执行稿。':'请录入两组独立视频，发布满 72 小时后再比较。'}</p>`:''}
       <div class="actions">${active&&!p.scripts&&!p.pairs.length?button('scripts','组合两版执行稿',!script):''}${pairReady?button('bind',p.aId?'重新核对两组':'选择 A / B 视频',!c):''}${data}
@@ -245,13 +248,18 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     }
     const title={scripts:'组合两版执行稿',goal:'设定经营目标',plan:'制定单变量实验',bind:'核对两组发布视频',close:'结束本轮实验'}[key];
     if(!title)return;
-    modal(title,key==='scripts'?scriptsForm(p):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p));
+    const selectedId=key==='scripts'?p?.sourceDraftId:el.dataset.sourceDraft;
+    const draft=selectedId&&state.results.find(r=>r.workId===w.id&&r.id===selectedId&&r.module==='script'&&(key==='scripts'||!r.stale));
+    const proposal=proofExperiment(draft);
+    if(key==='plan'&&selectedId&&!proposal){toast('脚本已更新，请从最新分镜重新打开实验设计。');return}
+    modal(title,key==='scripts'?scriptsForm(p,proposal):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d,proposal):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p));
     const form=document.querySelector('#dialog [data-business-form]');
     if(key==='goal')syncGoal(form);
     form.onsubmit=async ev=>{
       ev.preventDefault();
       const data=Object.fromEntries(new FormData(form));
       const body=key==='goal'||key==='plan'?{[key]:data}:key==='bind'?{...data,confirmed:data.confirmed==='on'}:data;
+      if(key==='plan'&&proposal&&['variable','a','b'].every(k=>data[k]===proposal[k]))body.sourceDraftId=draft.id;
       const submit=form.querySelector('[type=submit]');
       submit.disabled=true;
       try{await save({...params,...body})}

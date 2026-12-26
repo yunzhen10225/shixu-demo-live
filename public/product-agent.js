@@ -1,5 +1,6 @@
 import {cleanFact,costLine,formatSummary,lastRecord,sourceKinds,costLabels} from './product-record.js';
 import {costSummary,normalizeCosts} from './production-cost.js';
+import {proofExperiment} from './purchase-direction.js';
 import {factReview,sourceLinks} from './product-facts.js';
 import {describeSpecs,noteKinds,specs,draftCheck} from './delivery.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -184,6 +185,25 @@ function costsPane(item,selected){
  <button class="btn small" type="submit">保存本版成本</button><p role="alert"></p></form>`}
  ${c.entries.map(r=>`<p>第 ${r.version} 版 · ${esc(costLine(r))}</p>`).join('')}`;
 }
+function motivePanel(item,draft,index){
+ const m=draft.motive;
+ if(!m)return draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:'';
+ const e=proofExperiment(draft);
+ const active=index===item.drafts.length-1&&!item.stale&&!item.locked&&item.phase==='done';
+ return `<section class="pf-motive">
+   <small>购买动机假设</small><h4>${esc(m.question)}</h4>
+   <p>${esc(m.trigger)}。${esc(m.proof)}。</p>
+   <p><b>看完后</b>　${esc(m.decision)}</p>
+   ${draft.comparison?`<small>与上一版相比　${esc(draft.comparison.explanation)}</small>`:''}
+   ${e?`<details data-proof-design><summary>实验设计 · 只改证明画面</summary>
+     <p>${esc(e.hypothesis)}</p><div class="pf-openings"><p><b>A</b> ${esc(e.a)}</p><p><b>B</b> ${esc(e.b)}</p></div>
+     <p>${esc(e.evidence)}</p><small>${esc(e.guard)}</small>
+     ${active&&draft.check?.ok?`<a href="?view=business&cloud=${esc(item.id)}">去经营目标核对草案 →</a>`:''}
+     ${item.locked?'<small>已有锁定实验，仍按原计划执行。</small>':''}
+   </details>`:''}
+   ${active&&m.next?`<small>换购买动机后将重写整稿　·　${esc(m.next)}</small>`:''}
+ </section>`;
+}
 function script(item,index){
  const draft=item.drafts[index];
  if(!draft)return '<p class="pf-empty">分镜脚本会在调研后生成。</p>';
@@ -195,11 +215,11 @@ function script(item,index){
    <small>任务要求 · ${esc(describeSpecs(specs(item,draft)))}</small>
    ${issues(check)}
    ${draft.planSummary?`<p><b>本版写稿依据</b>　${esc(draft.planSummary)}</p>`:''}
-   ${draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:''}
+   ${motivePanel(item,draft,index)}
    <div class="pf-tools">
      <button type="button" class="small-link" data-detail="facts">核对依据</button>
      <button type="button" class="small-link" data-detail="cost">${s.shots.length} 镜 · 制作成本</button>
-     ${item.phase==='done'&&!item.stale&&!item.locked&&index===item.drafts.length-1?'<button type="button" class="small-link" data-rotate>换个角度 · 生成 1 次</button>':''}
+     ${item.phase==='done'&&!item.stale&&!item.locked&&(!draft.motive||draft.motive.next)&&index===item.drafts.length-1?'<button type="button" class="small-link" data-rotate>换购买动机 · 生成 1 次</button>':''}
      <span role="alert"></span>
    </div>
    ${draft.change?`<details><summary>第 ${index+1} 版改了什么</summary><p>${esc(draft.changes?.join('、')||'未发现时间、画面或口播变化')}</p><pre>${esc(draft.change)}</pre></details>`:''}
@@ -289,6 +309,7 @@ export function mountProduct(root){
      const d=item.drafts[index<0?version-1:index];
      const checked=d.check||draftCheck(item,d);
      const rows=d.structured.shots.map(s=>[s.time_range,s.visual,s.voiceover].join('\n'));
+     if(d.motive)rows.unshift('购买动机假设 · '+d.motive.question);
      if(checked.alternative)rows.unshift('备选 B · 仅替换首句\n'+checked.alternative);
      if(checked.warnings.length)rows.unshift('待核对 · '+checked.warnings.join('；'));
       if(!checked.ok)rows.unshift('待修正 · '+checked.errors.join('；'));

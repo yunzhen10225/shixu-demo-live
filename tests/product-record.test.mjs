@@ -74,3 +74,15 @@ test('更换切入点必须保留目标和明确分镜，锁定首句后拒绝�
  assert.throws(()=>flow.revise({via:'workbench',version:1,id,requestId:'web-rotate',rotate:true}),/锁定/);
  await submit('换个角度');assert.equal(calls.length,2);
 });
+
+test('飞书可查看实验设计并换动机，重复的成稿不能算新创意',async t=>{
+ const {read,submit,cards,calls}=await setup(t);
+ await submit('看实验设计');
+ assert.match(JSON.stringify(cards.at(-1)),/商品点击率/);
+ assert.equal(calls.length,2);
+ await submit('换购买动机');
+ assert.equal(calls.length,3);
+ const [a,b]=read().drafts;
+ assert.notEqual(a.motive.key,b.motive.key);
+ assert.equal(b.comparison.kind,'same');
+});
