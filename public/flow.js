@@ -1,6 +1,6 @@
 import {checkScript, checkProduction} from './checks.js';
 import {methods,recommendMethods,recommendStageSlots,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
-import {observation,compareOpenings} from './attribution.js';
+import {demo as isDemoSample,observation,compareOpenings} from './attribution.js';
 import {logScript,record} from './process-log.js';
 
 export const tiers = {high_intent:'主动找品', hesitant:'犹豫待解', latent:'潜在需求'};
@@ -387,7 +387,7 @@ export function stagePickedMethods(w,module=w.module,state=null) {
   return chooseMethods(w,module,state,5).map(m=>m.id);
 }
 export function matched(state,w,result) {
-  return state.snapshots.filter(x=>x.work_id===w.id && x.result_id && x.result_id===result?.id && !x.demo)
+  return state.snapshots.filter(x=>x.work_id===w.id && x.result_id && x.result_id===result?.id && !isDemoSample(x))
     .sort((a,b)=>Date.parse(b.captured_at)-Date.parse(a.captured_at));
 }
 export function reviewSnapshot(state,w,script=active(state,w,'script')){
@@ -451,7 +451,7 @@ export function prepare(state,w){
   const snap=reviewSnapshot(state,w,script);
   if(w.module==='review'){
     const note=snap?observation(snap):null;
-    safe.brief=(safe.brief||'')+(snap?'\n本版发布记录（空值未知）：'+JSON.stringify(snap):'')+
+    safe.brief=(safe.brief||'')+(snap?'\n本版发布记录（空值未知）：'+JSON.stringify(snap, (key,value) => key === 'prior_captures' ? undefined : value):'')+
       '\n'+(note?.ready?'仅作该版本的描述性观察。':note?.reason||'未选定唯一发布快照，不作数据归因。')+
       '请区分人工核片、实际指标和推测，列出其他可能解释，不得把建议写成已验证的原因。';
   }
@@ -748,6 +748,7 @@ export function updateDesk(state,body){
 export function snapshot(state,body) {
   const r=state.results.find(x=>x.id===body.result_id && x.module==='script' && !x.failed);
   const raw={...body,video_id:clean(body.video_id)};
+  if(isDemoSample(raw))raw.source='demo';
   requireValue(!state.snapshots.some(x=>x.demo && x.video_id===raw.video_id),'这是演示视频 ID，请填真实发布记录。');
   requireValue(raw.video_id && raw.captured_at && Number.isFinite(Date.parse(raw.captured_at)),'请填写发布视频 ID 和采集时间。');
   if(body.result_id)requireValue(r,'请选择有效脚本版本。');
@@ -758,13 +759,17 @@ export function snapshot(state,body) {
   for(const key of ['views','retention_3s','completion_rate','avg_watch_seconds','product_clicks','orders','gmv','ad_cost','blind_score_v0']){
     const v=raw[key];
     if(v==null||v===''){raw[key]=null;continue;}
+    if(['views','product_clicks','orders'].includes(key)){
+      const label={views:'播放量',product_clicks:'商品点击数',orders:'视频归因订单数'}[key];
+      requireValue(Number.isSafeInteger(v)&&v>=0,label+'请填非负整数，缺失时留空。');
+    }
     requireValue(typeof v==='number' && v>=0 && Number.isFinite(v) && (!['retention_3s','completion_rate','blind_score_v0'].includes(key)||v<=100),'请检查 '+key+'，使用非负数，百分比填 0 至 100。');
   }
   const work=state.works?.find(x=>x.id===r?.workId);
   const platform=clean(r?.basis?.platform||work?.platform);
   const supplied=clean(raw.platform);
   requireValue(!platform||!supplied||platform.toLowerCase()===supplied.toLowerCase(),'发布平台与脚本记录不一致，请核对所选版本。');
-  return {...raw,id:uid('snap'),demo:false,work_id:r?.workId||null,result_id:r?.id||null,platform:platform||supplied||null,window_hours:hours};
+  return {...raw,id:uid('snap'),demo:!!isDemoSample(raw),work_id:r?.workId||null,result_id:r?.id||null,platform:platform||supplied||null,window_hours:hours};
 }
 export function experiments(state,w,kind){
   const script=active(state,w,'script');

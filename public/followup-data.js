@@ -1,3 +1,4 @@
+import {selectReviewSamples} from './review-samples.js';
 import {demo, observation} from './attribution.js';
 
 const windowMs = 72 * 3_600_000;
@@ -83,5 +84,12 @@ export function followups(state, now = Date.now()) {
     groups.get(key).rows.push(s);
   }
   const reviewed = reviewIds(state,works,snapshots);
-  return Array.from(groups.values(), group => inspect(group,now,reviewed,owners,duplicates));
+  const blocked = new Map(selectReviewSamples(state,now).rows
+    .filter(row => row.kind === 'conflict' || row.kind === 'check')
+    .map(row => [row.snap, row.reason]));
+  return Array.from(groups.values(), group => {
+    const item = inspect(group,now,reviewed,owners,duplicates);
+    const reason = blocked.get(group.rows[0]);
+    return reason && ['ready','reviewed'].includes(item.status) ? {...item,status:'check',reason} : item;
+  });
 }

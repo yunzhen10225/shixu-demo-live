@@ -151,7 +151,7 @@ export default async function handler(req, res) {
   const sandbaseKey = byokSandbase || process.env.SANDBASE_API_KEY;
   if (!sandbaseKey && platform === 'instagram') {
     return res.status(503).json({
-      error: 'Instagram 数据自动回流需要 SandBase Key（$0.002/次），请在左侧「API 网关配置」填入 SandBase Key（或在 Vercel 环境变量配置 SANDBASE_API_KEY）。'
+      error: 'Instagram 公开数据服务未配置，请联系管理员，或从账号后台手动录入。'
     });
   }
 
@@ -167,7 +167,7 @@ export default async function handler(req, res) {
       info = await fetchTikTokOembed(url);
     } else {
       return res.status(503).json({
-        error: 'Instagram 数据自动回流需要 SandBase Key（$0.002/次），请在左侧「API 网关配置」填入 SandBase Key（或在 Vercel 环境变量配置 SANDBASE_API_KEY）。'
+        error: 'Instagram 公开数据服务未配置，请联系管理员，或从账号后台手动录入。'
       });
     }
 
@@ -186,6 +186,8 @@ export default async function handler(req, res) {
 
     const snapshot = {
       video_id: info.video_id,
+      platform: platform === 'tiktok' ? 'TikTok' : 'Instagram Reels',
+      account: info.author || '',
       source_url: url,
       published_at: info.published_at,
       captured_at: new Date().toISOString(),

@@ -86,7 +86,12 @@ test('每个阶段运行前均有各槽位默认 Top 1（共 2 张）且支持�
   assert.throws(() => updateDesk(state, { action: 'stageMethods', id: w.id, stage: 'script', methodIds: sixScript }), /最多选择 5 张/);
 });
 
-test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点击/订单归需求，demo 快照不参与', () => {
+const publication = {
+  video_id: 'v1', account: 'shop', platform: 'TikTok', traffic_source: '自然',
+  published_at: '2025-02-01T00:00:00Z', captured_at: '2025-02-04T00:00:00Z', views: 1000
+};
+
+test('按阶段记录自然流量：3s留存归脚本、完播归制作+脚本、点击/订单归需求，demo 快照不参与', () => {
   const needsId = methods.find(m => m.group === '01').id;
   const scriptId = methods.find(m => m.group === '04').id;
   const prodId = methods.find(m => m.group === '05').id;
@@ -104,7 +109,7 @@ test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点�
   const stateA = {
     works: [w], results,
     snapshots: [
-      { id: 's-real', demo: false, work_id: 'w-2', result_id: 'r-script', retention_3s: 42 },
+      { ...publication, id: 's-real', demo: false, work_id: 'w-2', result_id: 'r-script', retention_3s: 42 },
       { id: 's-demo', demo: true, work_id: 'w-2', result_id: 'r-script', retention_3s: 5, completion_rate: 2, orders: 0, views: 5000 }
     ],
     method_feedback: []
@@ -118,7 +123,7 @@ test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点�
   // 场景 B：完播高（30%）且订单 3、点击 50/1000 -> 制作提权、需求提权、脚本也受益、复盘展示订单徽章
   const stateB = {
     works: [w], results,
-    snapshots: [{ id: 's-real-2', demo: false, work_id: 'w-2', result_id: 'r-script', views: 1000, completion_rate: 30, product_clicks: 50, orders: 3 }],
+    snapshots: [{ ...publication, id: 's-real-2', demo: false, work_id: 'w-2', result_id: 'r-script', views: 1000, completion_rate: 30, product_clicks: 50, orders: 3 }],
     method_feedback: []
   };
   const statsB = computeMethodStats(stateB);
@@ -131,7 +136,7 @@ test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点�
 
   // 场景 C：人工反馈 👍/👎 立即影响对应阶段权重
   const stateC = {
-    works: [w], results, snapshots: [],
+    works: [w], results, snapshots: [{ ...publication, id: 's-vote', result_id: 'r-script', work_id: w.id }],
     method_feedback: [
       { method_id: reviewId, verdict: 'up', work_id: 'w-2', video_id: 'v1' },
       { method_id: prodId, verdict: 'down', work_id: 'w-2', video_id: 'v1' }
@@ -157,7 +162,7 @@ test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点�
       { id: 'r-n', workId: 'w-pollute', module: 'needs', method_ids: [needsId] },
       { id: 'r-s-v1', workId: 'w-pollute', module: 'script', method_ids: [scriptId] }
     ],
-    snapshots: [{ id: 's-v1', demo: false, work_id: 'w-pollute', result_id: 'r-s-v1', retention_3s: 45, completion_rate: 35 }],
+    snapshots: [{ ...publication, id: 's-v1', demo: false, work_id: 'w-pollute', result_id: 'r-s-v1', retention_3s: 45, completion_rate: 35 }],
     method_feedback: []
   };
   const groupedClean = collectWorkStageMethods(statePolluted, wPolluted, statePolluted.results[1]);
@@ -168,17 +173,17 @@ test('分指标闭环归因：3s留存归脚本、完播归制作+脚本、点�
   assert.equal(statsClean.get(prodId2), undefined);
 });
 
-test('盲评分在缺少播放/转化指标时作为次级信号生效', () => {
+test('盲评与发布效果分开：仅有盲评不改变制作方法推荐', () => {
   const prodId = methods.find(m => m.group === '05').id;
   const w = { id: 'w-3', title: '桌垫', strategy: { stageMethods: { production: [prodId] } } };
   const state = {
     works: [w],
     results: [{ id: 'r-s', workId: 'w-3', module: 'script' }, { id: 'r-p', workId: 'w-3', module: 'production', script_id: 'r-s', method_ids: [prodId] }],
-    snapshots: [{ id: 's-b', demo: false, work_id: 'w-3', result_id: 'r-s', blind_score_v0: 86 }],
+    snapshots: [{ ...publication, id: 's-b', demo: false, work_id: 'w-3', result_id: 'r-s', blind_score_v0: 86 }],
     method_feedback: []
   };
   const stats = computeMethodStats(state);
-  assert.ok(stats.get(prodId).delta > 0);
+  assert.equal(stats.get(prodId).delta, 0);
   assert.equal(stats.get(prodId).avgScore, 86);
 });
 

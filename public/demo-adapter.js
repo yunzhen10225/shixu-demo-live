@@ -1,3 +1,4 @@
+import {selectReviewSamples} from './review-samples.js';
 import {modelRequest} from './model-access.js';
 import {updateDesk,checks,runIssue,editScript,experiments,snapshot,invalidate,active,prepare,reviewSnapshot} from './flow.js';
 import {record,byId,sourceNotes,snapshotNotes,logDesk,stageName,receiptNotes,version,line} from './process-log.js';
@@ -234,7 +235,10 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       }catch(e){return jsonResp({error:e.message},400);}
     }
     if (path === '/api/state' && method === 'GET') {
-      return jsonResp(state);
+      const seed=await seedPromise;
+      const bundled=new Map((seed?.works||[]).map(w=>[w.id,w.updated_at]));
+      const exampleIds=state.works.filter(w=>bundled.has(w.id)&&w.updated_at===bundled.get(w.id)).map(w=>w.id);
+      return jsonResp({...state,exampleIds});
     }
     if (path === '/api/export' && method === 'GET') {
       return jsonResp(state);
@@ -644,7 +648,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       }
       const w = work_id ? state.works.find(x => x.id === work_id) : null;
       if (w) {
-        record(state, w, '人工', `方法卡反馈 · ${method_id}`, [action === 'removed' ? '已撤销反馈' : verdict === 'up' ? '实测有效（后续 AI 推荐提权）' : '本场景不适用（后续 AI 推荐降权）', video_id ? `视频：${video_id}` : ''].filter(Boolean));
+        record(state, w, '人工', `方法卡反馈 · ${method_id}`, [action === 'removed' ? '已撤销反馈' : verdict === 'up' ? '人工偏好 · 适用' : '人工偏好 · 不适用', video_id ? `视频：${video_id}` : ''].filter(Boolean));
       }
       saveState(true);
       return jsonResp({ ok: true, action, method_feedback: state.method_feedback });
@@ -796,11 +800,26 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
     }
 
     if (path === '/api/snapshots' && method === 'POST') {
+      const {replace_id,...fields}=body;
       let snap;
-      try{snap=snapshot(state,body);}catch(e){return jsonResp({error:e.message},400);}
-      state.snapshots.unshift(snap);
+      try{
+        if(replace_id){
+          const old=selectReviewSamples(state).rows.find(row=>row.snap.id===replace_id);
+          if(!old || !['check','unlinked','conflict'].includes(old.kind) || !fields.result_id || old.snap.video_id!==fields.video_id)
+            throw Error('请刷新页面并核对待补充的发布记录。');
+          const other=state.snapshots.filter(s=>s!==old.snap);
+          const updated=snapshot({...state,snapshots:other},fields);
+          const {prior_captures=[],...original}=old.snap;
+          snap={...original,...updated,id:replace_id,source:original.source||updated.source,
+            prior_captures:[...prior_captures,original]};
+          state.snapshots=[snap,...other];
+        }else{
+          snap=snapshot(state,fields);
+          state.snapshots.unshift(snap);
+        }
+      }catch(e){return jsonResp({error:e.message},400);}
       const w=state.works.find(x=>x.id===snap.work_id);
-      if(w)record(state,w,'人工','录入发布数据 · '+version(byId(state,snap.result_id)),snapshotNotes(snap),
+      if(w)record(state,w,'人工',(replace_id?'补充发布数据 · ':'录入发布数据 · ')+version(byId(state,snap.result_id)),snapshotNotes(snap),
         {result_id:snap.result_id,import_id:snap.id,snapshot_id:snap.id});
       saveState();
       return jsonResp(snap, 201);

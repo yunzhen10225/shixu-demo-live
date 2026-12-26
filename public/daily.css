@@ -1,0 +1,83 @@
+/* Daily desk */
+.desk-examples button,.desk-tools button,.day-stats button,.rb-filters button{appearance:none;border:0;background:transparent;cursor:pointer;color:inherit}
+.desk-examples button{padding:0}
+.desk-examples button:focus-visible,.desk-tools button:focus-visible,.rb-filters button:focus-visible{outline-offset:-2px}
+
+.daily .resume{min-height:218px;z-index:0}
+.daily .resume:before{background-size:auto 100%;background-position:right bottom}
+.daily .resume h2{overflow-wrap:anywhere}
+#quick-product{display:flex;gap:6px;align-items:center;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:5px;width:min(460px,100%);box-shadow:0 3px 12px #182b2109}
+#quick-product input{border:0;background:transparent;color:var(--ink);width:auto;min-width:0;flex:1;padding:8px 10px}
+#quick-product .btn{margin:0;flex:none;gap:6px}
+.desk-examples{margin-top:8px}
+.desk-examples button{display:flex;justify-content:space-between;width:100%;align-items:center;min-height:46px;border-top:1px solid var(--line);text-align:left;font-size:14px}
+.desk-examples button:first-child{border:0}
+.desk-examples button svg,.day-stats button svg{width:15px;color:var(--muted)}
+.desk-examples button:hover{color:var(--green);background:var(--hover)}
+.desk-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px -6px -5px}
+.desk-tools button{display:flex;align-items:center;gap:8px;padding:6px;text-align:left;border-radius:9px;font-size:13px}
+.desk-tools button:hover,.day-stats button:hover{background:var(--hover)}
+.desk-tools .mini-art{width:30px;height:30px;flex:none}
+.desk-tools svg{width:16px}
+.day-stats{display:flex;align-items:stretch}
+.surface.day-stats{padding:12px 6px}
+.day-stats button{flex:1 1 0;display:grid;grid-template-columns:1fr auto;text-align:left;gap:2px;padding:3px clamp(9px,1.3vw,22px);align-items:center}
+.day-stats button+button{border-left:1px solid var(--line)}
+.day-stats span{grid-column:1/-1;color:var(--muted);font-size:13px}
+.day-stats strong{font-size:22px;font-variant-numeric:tabular-nums}
+.day-reviews .day-stats{margin:16px -10px 0}
+.daily .resume+.pending-list .done-line{min-height:90px}
+.daily .resources .photo-strip img{object-fit:cover}
+.rb,.rb-records,.rb-record{min-width:0}
+.rb h2{font-size:17px}
+.rb .section-top,.rb-name,.rb-controls,.rb-decision,.rb-decision>div,.rb-filters,.rb-method,.rb-import>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rb .section-top,.rb-decision{justify-content:space-between}
+.rb .pick{max-width:min(50vw,290px)}
+.rb .rb-hint,.rb-hint,.rb-empty p,.rb-record small{color:var(--muted);font-size:13px;line-height:1.65}
+.rb-empty{padding:22px 0 8px}
+.rb-empty h3{font-size:16px;font-weight:600;margin-bottom:5px}
+.rb-funnel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-variant-numeric:tabular-nums;gap:0;margin:21px 0!important;padding:18px 0;border-radius:12px;background:var(--soft)}
+.rb-funnel div{min-width:0;padding:0 clamp(12px,1.45vw,24px)}
+.rb-funnel div+div{border-left:1px solid var(--line)}
+.rb-funnel dt,.rb-funnel small{color:var(--muted);font-size:13px}
+.rb-funnel dd{font-size:clamp(22px,1.8vw,29px);font-weight:600;letter-spacing:-.3px;color:var(--ink);overflow-wrap:anywhere}
+.rb-funnel small{font-size:12px}
+.rb-sources{overflow-x:auto}
+.rb-sources table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.rb-sources caption{text-align:left;font-size:14px;font-weight:600;padding-bottom:6px}
+.rb-sources th,.rb-sources td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:400}
+.rb-sources th:first-child{text-align:left;padding-left:0;white-space:normal;overflow-wrap:anywhere;min-width:100px}
+.rb-sources thead th{color:var(--muted);font-size:13px;background:transparent}
+.rb-sources+.rb-hint{margin-top:13px}
+.rb summary{cursor:pointer;font-weight:600;font-size:14px;line-height:1.55;color:var(--ink)}
+.rb .rb-import{border-top:1px solid var(--line);padding-top:15px;margin-top:18px}
+.rb-import summary svg{display:none}
+.rb .rb-import summary,.rb-feedback summary{color:var(--green)}
+.rb-import p,.rb-rules p.rb-hint,.rb-feedback p.rb-hint{margin:10px 0}
+.rb-import input{flex:1;min-width:160px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--ground);color:var(--ink)}
+.rb-filters{gap:4px}
+.rb-filters button{border-radius:8px;color:var(--muted);padding:7px 10px;font-size:13px}
+.rb-filters button:hover{background:var(--hover)}
+.rb-filters button[aria-pressed=true],.rb-method button[aria-pressed=true]{background:var(--soft);color:var(--green);font-weight:600}
+.rb-filters small{font-size:12px;color:inherit}
+.rb-record{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;overflow-wrap:anywhere}
+.rb-record>.section-top{margin-bottom:5px}
+.rb-record .small-link{text-align:left;overflow-wrap:anywhere;white-space:normal}
+.rb-record dl{margin:0}
+.rb-record dd{font-variant-numeric:tabular-nums}
+.rb-decision{font-size:13px;color:var(--muted);margin-top:8px}
+.rb-feedback{margin-top:12px}
+.rb-feedback h4{margin:12px 0 4px;color:var(--muted);font-size:13px}
+.rb-method{padding:6px 0;font-size:13px}
+.rb-method span{flex:1}
+.rb-method .btn[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
+.rb-rules .section-top{margin:10px 0}
+.rb .counter{white-space:nowrap}
+@media(max-width:1150px){.rb-funnel small{display:block;line-height:1.45}.rb .rb-funnel{gap:10px 0}.desk-tools{grid-template-columns:1fr}.daily .resume h2{max-width:95%}}
+@media(max-width:850px){.daily .resume{min-height:200px}.desk-tools{grid-template-columns:1fr 1fr}.rb-funnel{grid-template-columns:repeat(3,1fr)}.rb-funnel div:nth-child(4){border-left:none}.rb .metrics dl{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:600px){.daily .resume{padding:19px}.daily .resume h2{max-width:100%}.rb-funnel{grid-template-columns:repeat(2,1fr)}.rb-funnel div:nth-child(odd){border-left:0}.rb-funnel div:nth-child(4){border-left:1px solid var(--line)}.day-stats{flex-wrap:wrap}.day-stats button{flex-basis:50%}.day-stats button:nth-child(3){border-left:none}.rb-filters button{padding:6px}.rb .section-top{align-items:start}.rb .pick{max-width:100%}.rb .rb-controls{max-width:100%}.rb-record .section-top .small-link{max-width:100%}.rb-name{min-width:0}.rb-name strong{max-width:100%}#quick-product .btn{font-size:13px;padding:10px}#quick-product .btn svg{display:none}}
+
+
+.rb-definitions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px 30px;margin:20px 0}
+.rb-definitions dt{font-weight:650;margin-bottom:4px}
+.rb-definitions dd{font-size:13px;line-height:1.7;margin:0;opacity:.85}

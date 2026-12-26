@@ -17,7 +17,8 @@ export async function cloudRequest(op,id='',input){
       ...(input?{body:JSON.stringify(input)}:{}),signal:AbortSignal.timeout(20000)
     });
   }catch{throw Error('暂时无法连接云端，请检查网络。')}
-  const data=await response.json();
+  const data=await response.json().catch(()=>null);
+  if(!data)throw Error('暂时无法读取云端作品。浏览器里的草稿仍可使用。');
   if(!response.ok)throw Object.assign(Error(data.error||'云端工作台暂时无法响应。'),{status:response.status});
   return data;
 }

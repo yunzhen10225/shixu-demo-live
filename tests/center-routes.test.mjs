@@ -45,3 +45,27 @@ test('网页对话和飞书共享指令、产品需求和镜头摘要',()=>{
   assert.throws(()=>parseBrief('脚本'));
   assert.match(excerpt({structured:{shots:[{visual:'收起手柄',voiceover:'Hold here'}]}}),/收起手柄.*Hold here/);
 });
+
+test('七维盲评拒绝漏维、越界及拒评，两种提供商返回一致的有效分数',async t=>{
+  const initial=process.env;
+  t.after(()=>{process.env=initial});
+  const dimensions=Object.fromEntries(['HP','AU','NE','AD','BE','EX','CT'].map(k=>[k,{score:4}]));
+  let answer, calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+    calls++;
+    const text=JSON.stringify(answer);
+    return Response.json({candidates:[{content:{parts:[{text}]}}],choices:[{message:{content:text}}]});
+  });
+  for(const env of [{GEMINI_API_KEY:'example-google'},{LLM_API_KEY:'example-other'}]){
+    process.env=env;
+    for (answer of [{},{dimensions:{...dimensions,AU:{score:6}}},{dimensions,refusal:'no'},{dimensions}]) {
+      let status;
+      const result=await score({method:'POST',headers:{'x-forwarded-for':'check-dimensions'},body:{script:'Fold the chair before storing it inside the trunk.'}},
+        {setHeader(){},status(n){status=n;return this},json(d){return d}});
+      const ok=answer.dimensions===dimensions && !answer.refusal;
+      assert.equal(status,ok?200:502);
+      assert.equal(result.total,ok?80:undefined);
+    }
+  }
+  assert.equal(calls,8);
+});

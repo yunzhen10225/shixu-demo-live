@@ -136,12 +136,14 @@ async function handler(req, res) {
     rulesText
   ].filter(Boolean).join('\n');
 
-  // 2A. Prefer Gemini clean-context evaluator (tools explicitly disabled, with multi-model 429 fallback)
-  if (geminiKey) {
-    const gModels = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
-    for (const gModel of gModels) {
-      try {
-        const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+  // One receipt corresponds to one request. Do not silently fall through to another provider.
+  if (geminiKey || apiKey) {
+    const chosen = geminiKey ? process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite' : model;
+    let payload;
+    try {
+      let upstream;
+      if (geminiKey) {
+        upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosen)}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -150,87 +152,50 @@ async function handler(req, res) {
             generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
           })
         });
-        if (upstream.ok) {
-          const data = await upstream.json();
-          const content = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('') || '{}';
-          const parsed = JSON.parse(content);
-          let total = 0;
-          for (const [k, w] of Object.entries(WEIGHTS)) {
-            const s = Number(parsed.dimensions?.[k]?.score ?? 3);
-            total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
-          }
-          return res.status(200).json({
-            mode: 'live_llm',
-            model: gModel,
-            latency_ms: Date.now() - startedAt,
-            usage: data.usageMetadata || null,
-            rubric_version: teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
-            script_sha256: scriptSha,
-            tool_events_observed: 0,
-            total: Math.round(total * 100) / 100,
-            dimensions: parsed.dimensions,
-            contaminated: Boolean(parsed.contaminated),
-            refusal: String(parsed.refusal || ''),
-            weights: WEIGHTS,
-            labels: DIM_LABELS
-          });
-        }
-      } catch {}
-    }
-  }
-
-  // 2B. If LLM_API_KEY (OpenAI/DeepSeek compatible) is configured
-  if (apiKey) {
-    try {
-      const upstream = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }
-          ]
-        })
-      });
-
-      if (upstream.ok) {
-        const data = await upstream.json();
-        const content = data.choices?.[0]?.message?.content || '{}';
-        const parsed = JSON.parse(content);
-        let total = 0;
-        for (const [k, w] of Object.entries(WEIGHTS)) {
-          const s = Number(parsed.dimensions?.[k]?.score ?? 3);
-          total += (Math.max(0, Math.min(5, Math.round(s))) / 5) * w;
-        }
-        return res.status(200).json({
-          mode: 'live_llm',
-          model,
-          latency_ms: Date.now() - startedAt,
-          usage: data.usage || null,
-          rubric_version: 'product-ad-diagnostic-v0-cloud',
-          script_sha256: scriptSha,
-          tool_events_observed: 0,
-          total: Math.round(total * 100) / 100,
-          dimensions: parsed.dimensions,
-          contaminated: Boolean(parsed.contaminated),
-          refusal: String(parsed.refusal || ''),
-          weights: WEIGHTS,
-          labels: DIM_LABELS
+      } else {
+        upstream = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: `标题：${title}\n\n脚本文本：\n${script.slice(0, 6000)}` }
+            ]
+          })
         });
       }
+      if (!upstream.ok) throw new Error('provider');
+      payload = await upstream.json();
     } catch {
-      // Let the caller reconcile the failed request before resubmitting.
+      return res.status(502).json({error:'未收到有效的模型评分，请先核对用量。本次没有生成分数。'});
     }
-  }
-
-  if (geminiKey || apiKey) {
-    return res.status(502).json({error:'未收到有效的模型评分，请先核对用量。本次没有生成分数。'});
+    const usage = (geminiKey ? payload?.usageMetadata : payload?.usage) || null;
+    let parsed;
+    try {
+      const raw = geminiKey ? payload.candidates[0].content.parts.map(p=>p.text || '').join('') : payload.choices[0].message.content;
+      parsed = JSON.parse(raw);
+    } catch { /* Reject unreadable results in the same way as incomplete results. */ }
+    const dimensions = parsed?.dimensions;
+    const valid = Object.keys(WEIGHTS).every(k => {
+      const score = dimensions?.[k]?.score;
+      return Number.isInteger(score) && score>=0 && score<=5;
+    });
+    if (!valid || parsed.contaminated || parsed.refusal) {
+      return res.status(502).json({model:chosen,usage,error:'模型拒评或七维结果不完整，本次未生成分数。请核对用量和稿件。'});
+    }
+    const total = Object.entries(WEIGHTS).reduce((sum,[k,w])=>sum+dimensions[k].score*w/5,0);
+    return res.status(200).json({
+      mode:'live_llm', model:chosen, latency_ms:Date.now()-startedAt, usage,
+      rubric_version:teamRules.length ? `product-ad-diagnostic-v1 (+${teamRules.length}条团队经验)` : 'product-ad-diagnostic-v0-cloud',
+      script_sha256:scriptSha, tool_events_observed:0, total, dimensions,
+      contaminated:false, refusal:'', weights:WEIGHTS, labels:DIM_LABELS
+    });
   }
 
   // Keep the offline example limited to deployments without a text provider.

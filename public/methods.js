@@ -1,3 +1,5 @@
+import {demo} from './attribution.js';
+import {selectReviewSamples, isOrganicSnapshot} from './review-samples.js';
 import {entries, groupNames, videoIndex} from './knowledge.js';
 
 export const methods = entries;
@@ -124,55 +126,60 @@ export function methodsForStage(stage) {
   return methods.filter(m => allowed.includes(m.group));
 }
 
-export function collectWorkStageMethods(state, work, scriptResult = null) {
-  const out = { needs: [], script: [], production: [], review: [] };
-  const results = Array.isArray(state?.results) ? state.results : [];
-  const wid = work?.id || scriptResult?.workId || '';
-  const workResults = wid ? results.filter(r => r.workId === wid && !r.failed && !r.id?.startsWith?.('res-err-')) : [];
+function recordedCards(result) {
+  if (!result || !Object.hasOwn(STAGE_METHOD_GROUPS, result.module)) return [];
+  // 只读运行时保存的卡片。工作台当前预选用于下一次生成，不能倒填到旧稿。
+  const allowed = STAGE_METHOD_GROUPS[result.module];
+  const ids = result.method_ids ?? (result.mode === 'manual' ? [] :
+    result.strategy?.stageMethods?.[result.module] ?? result.strategy?.methodIds);
+  return Array.isArray(ids) ? [...new Set(ids)].filter(id => allowed.includes(byId.get(id)?.group)) : [];
+}
 
-  const pickStageResult = stage => {
-    if (stage === 'script' && scriptResult) return scriptResult;
-    if ((stage === 'production' || stage === 'review') && scriptResult?.id) {
-      const bound = workResults.find(r => r.module === stage && r.script_id === scriptResult.id);
-      if (bound) return bound;
-    }
-    return workResults.find(r => r.module === stage && !r.stale) || workResults.find(r => r.module === stage) || null;
-  };
+const usableResult = r => r && !r.failed && !demo(r) && !String(r.id).startsWith('res-err-');
+const only = list => list.length === 1 ? list[0] : null;
 
-  const filterAllowed = (list, allowed) => {
-    if (!Array.isArray(list)) return [];
-    const seen = new Set();
-    const valid = [];
-    for (const id of list) {
-      const m = byId.get(id);
-      if (!m || !allowed.includes(m.group) || seen.has(id)) continue;
-      seen.add(id);
-      valid.push(id);
+function researchFor(results, script) {
+  // 手工改稿沿 parent_id 找到实际调研输入，绝不采用新一轮调研。
+  const seen = new Set();
+  while (script && !seen.has(script.id)) {
+    seen.add(script.id);
+    const inputs = script.basis?.inputs;
+    if (Array.isArray(inputs)) return only(results.filter(r => r.module === 'needs' && inputs.includes(r.id)));
+    if (!script.parent_id) {
+      // 旧版只有一个调研结果时可还原，后生成或多版本无法确定的留空。
+      const one = only(results.filter(r => r.module === 'needs'));
+      if (one && (one.revision > script.revision || Date.parse(one.created_at) > Date.parse(script.created_at))) return null;
+      return one;
     }
-    return valid;
-  };
-
-  for (const stage of Object.keys(STAGE_METHOD_GROUPS)) {
-    const allowed = STAGE_METHOD_GROUPS[stage];
-    const res = pickStageResult(stage);
-    if (res) {
-      // 优先严格使用该阶段实际执行结果记录的方法卡，避免后续预选污染历史版本归因
-      const fromRes = filterAllowed(res.method_ids, allowed);
-      if (fromRes.length) { out[stage] = fromRes; continue; }
-      const fromResStage = filterAllowed(res.strategy?.stageMethods?.[stage], allowed);
-      if (fromResStage.length) { out[stage] = fromResStage; continue; }
-      const fromResLegacy = filterAllowed(res.strategy?.methodIds, allowed);
-      if (fromResLegacy.length) { out[stage] = fromResLegacy; continue; }
-      // 仅当历史结果未记录任何方法卡时，回退读取作品上的配置
-      const fromWorkStage = filterAllowed(work?.strategy?.stageMethods?.[stage], allowed);
-      if (fromWorkStage.length) { out[stage] = fromWorkStage; continue; }
-      out[stage] = filterAllowed(work?.strategy?.methodIds, allowed);
-    } else if (!workResults.length) {
-      // 兼容仅有作品策略、尚无阶段结果记录的旧数据
-      const fromWorkStage = filterAllowed(work?.strategy?.stageMethods?.[stage], allowed);
-      out[stage] = fromWorkStage.length ? fromWorkStage : filterAllowed(work?.strategy?.methodIds, allowed);
-    }
+    script = results.find(r => r.module === 'script' && r.id === script.parent_id);
   }
+  return null;
+}
+
+export function collectWorkStageMethods(state, work, scriptResult = null, snapshot = null) {
+  const out = { needs: [], script: [], production: [], review: [] };
+  const wid = work?.id || scriptResult?.workId;
+  if (!wid || demo(work)) return out;
+  const results = (state?.results || []).filter(r => r?.workId === wid && usableResult(r));
+  if (!scriptResult) {
+    for (const stage of Object.keys(out)) {
+      out[stage] = recordedCards(results.find(r => r.module === stage && !r.stale));
+    }
+    return out;
+  }
+  if (!usableResult(scriptResult) || scriptResult.workId !== wid || scriptResult.module !== 'script') return out;
+  const bound = stage => results.filter(r => r.module === stage && (r.script_id
+    ? r.script_id === scriptResult.id : r.basis?.inputs?.includes(scriptResult.id)));
+  const reviews = bound('review');
+  const review = snapshot && reviews.some(r => r.basis?.snapshot_id)
+    ? only(reviews.filter(r => r.basis?.snapshot_id === snapshot.id)) : only(reviews);
+  const productions = bound('production').filter(r => !snapshot ||
+    !(Date.parse(r.created_at) > Date.parse(snapshot.published_at)));
+  const production = only(productions.filter(r => review?.basis?.inputs?.includes(r.id))) || only(productions);
+  out.needs = recordedCards(researchFor(results, scriptResult));
+  out.script = recordedCards(scriptResult);
+  out.production = recordedCards(production);
+  out.review = recordedCards(review);
   return out;
 }
 
@@ -186,7 +193,8 @@ function tokens(value) {
   return Object.keys(topics).filter(tag => topics[tag].test(text));
 }
 const has = (list,value) => list.split(' ').includes(value);
-const toNum = v => (v != null && v !== '' && Number.isFinite(Number(v))) ? Number(v) : null;
+const count = v => Number.isSafeInteger(v) && v >= 0 ? v : null;
+const percent = v => Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
 
 export function computeMethodStats(state) {
   const map = new Map();
@@ -195,7 +203,7 @@ export function computeMethodStats(state) {
     let row = map.get(id);
     if (!row) {
       row = {
-        id, uses: 0, wins: 0, losses: 0, up: 0, down: 0,
+        id, uses: 0, observations: 0, wins: 0, losses: 0, up: 0, down: 0,
         retentionSum: 0, retentionCount: 0,
         completionSum: 0, completionCount: 0,
         clicksSum: 0, clicksCount: 0,
@@ -210,156 +218,127 @@ export function computeMethodStats(state) {
     return row;
   };
 
-  const works = Array.isArray(state.works) ? state.works : [];
-  const results = Array.isArray(state.results) ? state.results : [];
-  const snapshots = Array.isArray(state.snapshots) ? state.snapshots.filter(s => !s.demo) : [];
+  const works = Array.isArray(state.works) ? state.works.filter(w => w && !demo(w)) : [];
+  const workById = new Map(works.map(w => [w.id,w]));
+  const results = Array.isArray(state.results) ? state.results.filter(r => usableResult(r) && workById.has(r.workId)) : [];
   const feedbacks = Array.isArray(state.method_feedback) ? state.method_feedback : [];
+  const {rows} = selectReviewSamples(state);
 
-  const workById = new Map(works.map(w => [w.id, w]));
-  const resultById = new Map(results.map(r => [r.id, r]));
-
-  // 1) 统计真实各阶段结果中方法卡使用次数
-  const countedWorkMethods = new Set();
+  // 使用量按作品记录，与独立发布视频数、人工反馈次数分别展示。
+  const used = new Set();
+  const resultsByWork = new Map();
   for (const r of results) {
-    if (r.failed) continue;
-    const w = workById.get(r.workId);
-    const allowed = STAGE_METHOD_GROUPS[r.module] || null;
-    const rawIds = Array.isArray(r.method_ids) && r.method_ids.length
-      ? r.method_ids
-      : (r.strategy?.stageMethods?.[r.module] || w?.strategy?.stageMethods?.[r.module] || r.strategy?.methodIds || w?.strategy?.methodIds || []);
-    for (const id of rawIds) {
-      const m = byId.get(id);
-      if (!m || (allowed && !allowed.includes(m.group))) continue;
-      const key = `${r.workId || r.id}:${r.module || ''}:${id}`;
-      if (countedWorkMethods.has(key)) continue;
-      countedWorkMethods.add(key);
-      ensure(id).uses += 1;
+    if (!resultsByWork.has(r.workId)) resultsByWork.set(r.workId, []);
+    resultsByWork.get(r.workId).push(r);
+    for (const id of recordedCards(r)) {
+      const key = JSON.stringify([r.workId,id]);
+      if (!used.has(key)) {
+        used.add(key);
+        ensure(id).uses += 1;
+      }
     }
   }
 
-  // 2) 按阶段指标归因绑定真实视频发布快照数据（非 demo）
-  //    - 3s留存 → 主权重：脚本分镜 (03, 04)
-  //    - 完播率 → 主权重：制作准备 (05) + 脚本分镜 (03, 04)
-  //    - 商品点击/订单 → 主权重：需求调研 (01, 02)
-  //    - 盲评分 → 缺少播放/转化指标时的次级信号
-  for (const s of snapshots) {
-    const res = s.result_id ? resultById.get(s.result_id) : null;
-    const work = (res && workById.get(res.workId)) || (s.work_id ? workById.get(s.work_id) : null);
-    const byStage = collectWorkStageMethods(state, work, res);
+  const feedbackTargets = new Map();
+  const feedbackKey = (workId,videoId) => JSON.stringify([workId,videoId.trim()]);
+  for (const {snap:s,script,work,kind} of rows) {
+    const auto = kind === 'eligible' && isOrganicSnapshot(s);
+    const canVote = feedbacks.length && ['eligible','history','waiting','due'].includes(kind);
+    if (!auto && !canVote) continue;
+    const byStage = collectWorkStageMethods({results:resultsByWork.get(work.id)}, work, script, s);
+    if (canVote) {
+      const key = feedbackKey(work.id,s.video_id);
+      if (!feedbackTargets.has(key)) feedbackTargets.set(key, new Map());
+      const targets = feedbackTargets.get(key);
+      for (const id of Object.values(byStage).flat()) targets.set(id,script.id);
+    }
+    if (!auto) continue;
 
-    const views = toNum(s.views);
-    const r3 = toNum(s.retention_3s);
-    const comp = toNum(s.completion_rate);
-    const clicks = toNum(s.product_clicks);
-    const orders = toNum(s.orders);
-    const sc = toNum(s.blind_score_v0);
-
-    // 2a) 脚本分镜 (03, 04): 3s留存为主，完播率次之，盲评兜底
-    for (const id of byStage.script) {
+    const views = count(s.views);
+    const r3 = percent(s.retention_3s);
+    const comp = percent(s.completion_rate);
+    const clicks = count(s.product_clicks);
+    const orders = count(s.orders);
+    const sc = percent(s.blind_score_v0);
+    // 一张卡在一次发布中只记一次观察。盲评是事前判断，不能替代实绩。
+    function note(id, observed) {
       const row = ensure(id);
+      if (observed) row.observations++;
+      if (sc != null) {
+        row.scoreSum += sc;
+        row.scoreCount++;
+      }
+      return row;
+    }
+    for (const id of byStage.script) {
+      const row = note(id, r3 != null || comp != null);
       if (r3 != null) {
         row.retentionSum += r3;
-        row.retentionCount += 1;
-        if (r3 >= 35) row.wins += 1;
-        else if (r3 < 25) row.losses += 1;
+        row.retentionCount++;
+        if (r3 >= 35) row.wins++;
+        else if (r3 < 25) row.losses++;
       }
       if (comp != null) {
         row.completionSum += comp;
-        row.completionCount += 1;
+        row.completionCount++;
         if (comp >= 25) row.wins += 0.6;
         else if (comp < 15) row.losses += 0.6;
       }
-      if (sc != null) {
-        row.scoreSum += sc;
-        row.scoreCount += 1;
-        if (r3 == null && comp == null) {
-          if (sc >= 80) row.wins += 0.8;
-          else if (sc < 75) row.losses += 0.8;
-        }
-      }
     }
-
-    // 2b) 制作准备 (05): 完播率为主，盲评兜底
     for (const id of byStage.production) {
-      const row = ensure(id);
+      const row = note(id, comp != null);
       if (comp != null) {
         row.completionSum += comp;
-        row.completionCount += 1;
-        if (comp >= 25) row.wins += 1;
-        else if (comp < 15) row.losses += 1;
-      }
-      if (sc != null) {
-        row.scoreSum += sc;
-        row.scoreCount += 1;
-        if (comp == null) {
-          if (sc >= 80) row.wins += 0.8;
-          else if (sc < 75) row.losses += 0.8;
-        }
+        row.completionCount++;
+        if (comp >= 25) row.wins++;
+        else if (comp < 15) row.losses++;
       }
     }
-
-    // 2c) 需求调研 (01, 02): 商品点击/订单为主，盲评兜底
     for (const id of byStage.needs) {
-      const row = ensure(id);
-      let hasConv = false;
+      const row = note(id, clicks != null || orders != null);
       if (orders != null) {
-        hasConv = true;
         row.ordersSum += orders;
-        row.ordersCount += 1;
+        row.ordersCount++;
         if (orders >= 1) row.wins += 1.2;
       }
-      if (clicks != null) {
-        hasConv = true;
+      if (clicks != null && views > 0) {
         row.clicksSum += clicks;
-        row.clicksCount += 1;
-        if (views != null && views > 0) {
-          const ctr = (clicks / views) * 100;
-          row.ctrSum += ctr;
-          row.ctrCount += 1;
-          if (ctr >= 2.5) row.wins += 1;
-          else if (ctr < 0.8 && views >= 100 && !(orders != null && orders >= 1)) row.losses += 1;
-        } else {
-          if (clicks >= 10) row.wins += 0.8;
-          else if (clicks === 0 && !(orders != null && orders >= 1)) row.losses += 0.8;
-        }
-      } else if (orders === 0 && views != null && views >= 200) {
+        row.clicksCount++;
+        const ctr = clicks / views * 100;
+        row.ctrSum += ctr;
+        row.ctrCount++;
+        if (ctr >= 2.5) row.wins++;
+        else if (ctr < 0.8 && views >= 100 && !(orders >= 1)) row.losses++;
+      } else if (orders === 0 && views >= 200) {
         row.losses += 0.8;
       }
-      if (sc != null) {
-        row.scoreSum += sc;
-        row.scoreCount += 1;
-        if (!hasConv) {
-          if (sc >= 80) row.wins += 0.8;
-          else if (sc < 75) row.losses += 0.8;
-        }
-      }
     }
-
-    // 2d) 发布复盘 (06, 07): 订单/盲评提供轻量次级信号，主要由人工复盘反馈驱动
+    // 这条视频的订单产生于复盘之前，不能拿来奖励之后才使用的复盘方法。
     for (const id of byStage.review) {
-      const row = ensure(id);
+      const row = note(id, orders != null);
       if (orders != null) {
         row.ordersSum += orders;
-        row.ordersCount += 1;
-        if (orders >= 1) row.wins += 0.5;
-      } else if (sc != null) {
-        row.scoreSum += sc;
-        row.scoreCount += 1;
-        if (sc >= 80) row.wins += 0.5;
-        else if (sc < 75) row.losses += 0.5;
+        row.ordersCount++;
       }
     }
   }
 
-  // 3) 累加人工复盘反馈（👍 有效 / 👎 不适用）
+  // 人工选择与发布表现独立。同一作品、视频、方法重复导入时，只采用最后一次判断。
+  const votes = new Map();
   for (const fb of feedbacks) {
-    if (!fb || !byId.has(fb.method_id)) continue;
-    const row = ensure(fb.method_id);
-    if (fb.verdict === 'up') row.up += 1;
-    else if (fb.verdict === 'down') row.down += 1;
+    if (!fb || demo(fb) || !workById.has(fb.work_id) || !byId.has(fb.method_id) || !['up','down'].includes(fb.verdict)) continue;
+    const video = String(fb.video_id ?? '').trim();
+    if (video) {
+      const target = feedbackTargets.get(feedbackKey(fb.work_id,video))?.get(fb.method_id);
+      if (!target || (fb.result_id && target !== fb.result_id)) continue;
+    } else if (!used.has(JSON.stringify([fb.work_id,fb.method_id]))) continue;
+    const key = JSON.stringify([fb.work_id,video,fb.method_id]);
+    const at = Date.parse(fb.updated_at || fb.created_at) || 0;
+    if (!votes.has(key) || at > votes.get(key).at) votes.set(key,{at,fb});
   }
+  for (const {fb} of votes.values()) ensure(fb.method_id)[fb.verdict]++;
 
-  // 4) 汇总均值、推荐调权值 delta 与展示徽章
+  // 汇总均值、推荐调权值 delta 与展示徽章
   for (const row of map.values()) {
     const stage = stageOfMethod(row.id);
     if (row.retentionCount > 0) row.avgRetention3s = Math.round((row.retentionSum / row.retentionCount) * 10) / 10;
@@ -370,8 +349,8 @@ export function computeMethodStats(state) {
     row.delta = Math.max(-9, Math.min(9, Math.round(rawDelta * 10) / 10));
     const parts = [];
     if (stage === 'needs') {
-      if (row.ordersCount > 0 && row.ordersSum > 0) parts.push(`订单 ${row.ordersSum}`);
-      if (row.avgCtr != null) parts.push(`均点击率 ${row.avgCtr}%`);
+      if (row.ordersCount > 0) parts.push(`订单 ${row.ordersSum}`);
+      if (row.avgCtr != null) parts.push(`单条均点击率 ${row.avgCtr}%`);
       else if (row.clicksCount > 0) parts.push(`点击 ${row.clicksSum}`);
     } else if (stage === 'production') {
       if (row.avgCompletion != null) parts.push(`均完播 ${row.avgCompletion}%`);
@@ -379,21 +358,14 @@ export function computeMethodStats(state) {
       if (row.avgRetention3s != null) parts.push(`均3s留存 ${row.avgRetention3s}%`);
       if (row.avgCompletion != null) parts.push(`均完播 ${row.avgCompletion}%`);
     } else if (stage === 'review') {
-      if (row.ordersCount > 0 && row.ordersSum > 0) parts.push(`订单 ${row.ordersSum}`);
+      if (row.ordersCount > 0) parts.push(`订单 ${row.ordersSum}`);
     }
-    if (!parts.length && row.avgScore != null) parts.push(`均盲评 ${row.avgScore}分`);
-    if (row.up > 0 || row.down > 0) parts.push(`👍${row.up}${row.down > 0 ? `/👎${row.down}` : ''}`);
-    if (!parts.length && row.uses > 0) parts.push(`已用 ${row.uses} 次`);
-    if (row.delta > 0) {
-      row.tone = 'good';
-      row.badge = `⭐ 实测有效${parts.length ? ' · ' + parts.join(' · ') : ''}`;
-    } else if (row.delta < 0) {
-      row.tone = 'warn';
-      row.badge = `⚠️ 曾踩坑${parts.length ? ' · ' + parts.join(' · ') : ''}`;
-    } else if (parts.length) {
-      row.tone = 'neutral';
-      row.badge = parts.join(' · ');
-    }
+    if (!parts.length && row.avgScore != null) parts.push(`盲评参考 ${row.avgScore} 分`);
+    if (row.observations) parts.unshift(`自然流量 ${row.observations} 条`);
+    if (row.up || row.down) parts.push(`人工偏好 +${row.up} / −${row.down}`);
+    if (!parts.length && row.uses) parts.push(`已用 ${row.uses} 次`);
+    row.tone = row.delta > 0 ? 'good' : row.delta < 0 ? 'warn' : 'neutral';
+    row.badge = parts.join(' · ');
   }
   return map;
 }
@@ -541,10 +513,8 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
       if (tier && TIER_ZH[tier] && (tierBoost > 0 || hitTierTag)) {
         reasons.push(`契合「${TIER_ZH[tier]}」人群`);
       }
-      if (st && st.delta > 0) {
-        reasons.push(`本店实测提权 +${st.delta}${st.badge ? `（${st.badge.replace(/^⭐\s*实测有效\s*·?\s*/, '')}）` : ''}`);
-      } else if (st && st.delta < 0) {
-        reasons.push(`历史反馈曾踩坑（已降权 ${st.delta}）`);
+      if (st?.delta) {
+        reasons.push(`推荐分 ${st.delta > 0 ? '+' : ''}${st.delta}${st.badge ? '（' + st.badge + '）' : ''}`);
       }
       if (!reasons.length) {
         reasons.push(`${slot.title.replace(/^[①②]\s*/, '')}通用备选方法`);
@@ -574,11 +544,13 @@ export function recommendStageSlots(input = {}, feedbackStats = null, perSlot = 
     const avoidStart = Math.max(limit + 1, Math.ceil(ranked.length * 0.72));
     ranked.forEach((item, idx) => {
       item.rank = idx + 1;
-      const isAvoid = item.hardBlocked || (item.stat && item.stat.delta < 0) || (idx >= avoidStart && item.score <= 6);
+      // 单条自然表现只影响分数，不因此直接判为不适用。
+      const rejected = item.stat && item.stat.down > item.stat.up && item.stat.delta < 0;
+      const isAvoid = item.hardBlocked || rejected || (idx >= avoidStart && item.score <= 6);
       if (isAvoid) {
         item.tier = 'avoid';
         item.tierBadge = '⚠️ 暂不推荐';
-        if (!item.hardBlocked && !(item.stat && item.stat.delta < 0)) {
+        if (!item.hardBlocked && !rejected) {
           item.reason = `与当前商品/痛点匹配度偏低 · ${item.reason}`;
         }
       } else if (idx === 0) {
