@@ -1,3 +1,44 @@
+import {customerDirections} from './buyer-signals.js';
+import {creativeHistory} from './creative-history.js';
+
+// Different buyer jobs can still converge on the same shots. Change the
+// point of view and the physical decision when a route was already used.
+const secondSet={
+ trace:['从商品页遮住编号的局部开始，保留一张空白便签','先看商品页参考编号，再在旧件照片里找相同标识，不按外形下结论','没找到编码时带着两张照片请卖家查证','A similar shape can fool you.','Send both photos if the code is missing.'],
+ finish:['用原位置的全景照片作背景，样件先放在画面外','保持光线不变，镜头固定在常用视角，手持静置样件与原照片同框，不模拟安装','让买家在远景中指出最在意的颜色或轮廓差异','Start from three steps back.','Pick the detail that matters from here.'],
+ geometry:['把原位置照片反扣在样件旁，先指出样件的转角','翻开照片，以相同方向指向两个边角，照片不能用于测量尺寸或证明适配','请卖家补拍正对边缘的细节图','One corner tells you where to look.','Request a straight-on photo of that corner.'],
+ contents:['先摊开买家已有物品的清单，折起不需要的部分','只露出这次想补的名称，用商品原页逐字对照，不推断到货清单','圈出仍缺的一项，向卖家确认能否单独购买','What do you already own?','Ask about just the piece you need.'],
+ position:['从需要更换的位置照片开始，在便签上写下位置名称','让商品原页和原位置的照片分列两侧，手指依次点出名称与位置','把照片和需要的部位名称一并保存','Name the spot before shopping.','Save that label with the photo.']
+};
+export function varyDirection(m,plan,recent,id){
+ if(!m)return;
+ const history=creativeHistory(recent,id);
+ plan.history=history;
+ if(m.basis){
+   const seen=recent.filter(r=>r.workId!==id&&r.motive?.question===m.question);
+   if(seen.length){
+     const subject=plan.title.replace(/[A-Za-z0-9 ._/-]+/g,'').slice(-14);
+     const prompt=seen.length%2?'用买家手中的待办清单开场，先给未确定项':'从买家已有的旧物照片开场，先给原来的选择';
+     m.trigger=prompt+'，再切到'+(subject||'本件样品')+'局部。'+m.trigger;
+     m.a='提起这件商品独有的部位，以正在做的选择开头，服从原始证据。';
+     m.lead=undefined;
+     m.decision='将待确认项写到照片或清单旁。'+m.decision;
+   }
+   return;
+ }
+  if(m.key==='exclude'&&recent.some(r=>r.motive?.key==='exclude')){
+    m.trigger='在选择表上将最容易混淆的两个款式分在不同列，先露出待选款式';
+    m.proof='翻开商品原页，从排除项画线到不能选的一栏，只依据原文排除';
+    m.lead='Cross out the wrong version first.';
+    if(!plan.disputed)m.decision='把剩下的款式名称和车主记录逐字核对，仍不能保证适配';
+  }
+ const old=recent.filter(d=>d.workId!==id&&d.motive?.key===m.key);
+ const alternative=secondSet[m.key];
+ if(!old.length||!alternative||old[0].motive.trigger===alternative[0])return;
+ const [trigger,proof,decision,lead,close]=alternative;
+ Object.assign(m,{trigger,proof,lead});
+ if(!plan.disputed)Object.assign(m,{decision,close});
+}
 // The buyer's job determines the story. A listing can constrain the story,
 // but it cannot prove demand or that a physical action has already worked.
 const routes=[
@@ -81,15 +122,16 @@ function makeDirection(row,plan){
   return context;
 }
 export function purchaseDirection(plan,previous,rotate=false){
-  const options=possible(plan);
+  const fromBuyer=plan.signals?customerDirections(plan,plan.signals):[];
+  const ranked=[...fromBuyer,...possible(plan).map(row=>makeDirection(row,plan))];
+  const options=ranked.filter((d,i)=>ranked.findIndex(o=>o.key===d.key)===i);
   if(!options.length)return;
   const prior=previous?.motive?.key;
-  const idx=options.findIndex(x=>x[0]===prior);
-  const alternative=options.length>1?options[(idx+1)%options.length]:undefined;
-  const chosen=rotate?(prior?alternative:options[1]):options[0];
-  if(!chosen)return;
-  const next=options.length>1?options[(options.indexOf(chosen)+1)%options.length]:undefined;
-  return {...makeDirection(chosen,plan),next:next?makeDirection(next,plan).question:''};
+  if(rotate&&options.length===1&&(!prior||options[0].key===prior))return;
+  const index=rotate?(prior?options.findIndex(d=>d.key===prior)+1:1)%options.length:0;
+  const chosen=options[index];
+  const next=options.length>1?options[(index+1)%options.length]:undefined;
+  return {...chosen,next:next?.question||''};
 }
 
 const evidence={
@@ -101,7 +143,7 @@ const evidence={
 export function proofExperiment(draft){
   const m=draft?.motive,s=draft?.structured?.shots;
   if(!m||!Object.hasOwn(evidence,m.key)||!Array.isArray(s)||s.length<3||!s[1].visual?.trim())return;
-  const inset=evidence[m.key],range=s[1].time_range;
+  const inset=m.inset||evidence[m.key],range=s[1].time_range;
   const line=x=>[x.time_range,x.visual,x.voiceover].filter(Boolean).join('　');
   const fixed='两组同一首句、原片、字幕、口播、结尾、商品、账号与流量来源。';
   return {variable:'proof',metric:'ctr',hypothesis:'围绕「'+m.question+'」，加上'+inset+'能否提高商品点击率？',

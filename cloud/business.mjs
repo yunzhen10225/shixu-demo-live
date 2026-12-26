@@ -153,5 +153,5 @@ export function businessContext(ops,id){
   }else if(active){
     next={kind:'business',label:'核对实验变量',detail:'核实卖点和实拍条件后，在经营目标中组合两版执行稿。'};
   }
-  return {summary,brief:creativeGoal(doc,id),goalId:s?.id,planId:active?.id,opening,next,updated:doc.updated_at};
+  return {summary,snapshots:doc.snapshots.filter(s=>!s.demo).map(s=>({...s,workId:id})),brief:creativeGoal(doc,id),goalId:s?.id,planId:active?.id,opening,next,updated:doc.updated_at};
 }

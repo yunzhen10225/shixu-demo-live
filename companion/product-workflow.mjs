@@ -1,6 +1,8 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {advice,draftCheck,diffDraft,specs,shotLayout,writingGuide,noteKinds} from '../public/delivery.js';
-import {purchaseDirection} from '../public/purchase-direction.js';
+import {repeatedCreative} from '../public/creative-history.js';
+import {signalReview,researchMaterial} from '../public/buyer-signals.js';
+import {purchaseDirection,varyDirection} from '../public/purchase-direction.js';
 import {compareCreativeDrafts} from '../public/creative-comparison.js';
 import {scriptPlan,outline,reserveCaption} from '../public/script-plan.js';
 import {planAngle} from '../public/creative-angle.js';
@@ -16,12 +18,13 @@ export const productLink=id=>'https://shixu-demo-live.vercel.app/?view=assistant
 const labels={needs:'调研',script:'脚本'};
 const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
 export const rotateRequest='换购买动机。以另一个买家决策重新设计处境、证明动作和结尾。各稿内部仍按原要求做对照。';
-export function stagePayload(item,kind,change='',angle,locked=false){
+export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
-  const source=brief.replace(/([^\n])(商品页|买家评论|用户反馈|商品链接|资料来源)[：:]/g,'$1\n$2：').split('\n').filter(line=>/https?:\/\//.test(line)).join('\n');
+  const material=researchMaterial(brief);
+  const source=material.replace(/([^\n])(商品页|买家评论|用户反馈|商品链接|资料来源)[：:]/g,'$1\n$2：').split('\n').filter(line=>/https?:\/\//.test(line)).join('\n');
   const work={id,title,market,platform,module:kind,creative_requirements,
-    brief:brief+'\n'+researchPrompt,strategy:{sources:source}};
+    brief:material+'\n'+researchPrompt,strategy:{sources:source}};
   const previous_results=[];
   if(kind==='script'){
     if(!prior?.id||prior.workId!==id||!prior.structured)throw Error('缺少本作品的调研，不能写脚本。');
@@ -32,6 +35,13 @@ export function stagePayload(item,kind,change='',angle,locked=false){
     const rotate=change===rotateRequest;
     const past=item.drafts?.at(-1);
     const m=locked?undefined:purchaseDirection(plan,past,rotate);
+    if(!locked)varyDirection(m,plan,recent,id);
+    if(m?.basis){
+      m.basisIndex=plan.signals.quotes.indexOf(m.basis);
+      delete m.basis;
+    }
+    if(plan.signals.next&&!locked)plan.behavior=plan.signals.next;
+    delete plan.signals;
     const direction=m?{...selected,key:m.key,label:m.question,action:m.proof}:selected;
     if(!plan.measured.length&&r.opening_pair&&shotLayout(item,r,locked).compact){
       plan.beats=outline(plan,direction,r.language,m);
@@ -44,7 +54,7 @@ export function stagePayload(item,kind,change='',angle,locked=false){
     const request=reserveCaption(plan,direction,task);
     work.script_plan=plan;
     work.plan_summary=summary;
-    work.brief=request+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...direction,action:plan.focus},locked);
+    work.brief=request+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...direction,starts:[],action:plan.focus},locked);
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
@@ -224,14 +234,14 @@ export function createProductFlow(ops,{stage,businessContext}){
         const context=businessContext?.(id);
         const script=kind==='script',rotate=change===rotateRequest;
         const locked=!!(context?.opening||context?.planId)||!!change&&!rotate;
-        let angle;
+        let angle,recent=[];
         if(script&&!locked){
-          const recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
+          recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
             p.creative_requirements?.language===item.creative_requirements?.language&&p.drafts?.length&&current(p))
-            .map(p=>p.drafts.at(-1)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,6);
+            .flatMap(p=>p.drafts.slice(-2)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,32);
           angle=planAngle(item,recent,rotate);
         }else if(script&&!context?.opening)angle=item.drafts.at(-1)?.angle;
-        const input=stagePayload(item,kind,change,angle,locked);
+        const input=stagePayload({...item,snapshots:context?.snapshots},kind,change,angle,locked,recent);
         if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);
@@ -255,6 +265,9 @@ export function createProductFlow(ops,{stage,businessContext}){
           const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
             requirements:specs(item),plan:context?.opening,angle:angle&&input.work.script_plan.focus?{...angle,action:input.work.script_plan.focus}:angle,
             motive:input.work.script_plan.motive,planSummary:input.work.plan_summary,factBasis:(item.factNotes||[]).map(n=>n.id)};
+          draft.signals=signalReview(item,context?.snapshots);
+          if(draft.motive?.basisIndex!=null)draft.motive.basis=draft.signals.quotes[draft.motive.basisIndex];
+          if(recent.length)draft.overlap=repeatedCreative(draft,recent,id);
           if(item.drafts.length)draft.comparison=compareCreativeDrafts(item.drafts.at(-1),draft);
           const check=draftCheck(item,draft);
           draft.checked={seconds:check.seconds,errors:check.errors,warnings:check.warnings};

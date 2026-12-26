@@ -44,7 +44,7 @@ export function parseProductRequest(text) {
   if (typeof text !== 'string') return null;
   // Evidence stays verbatim in the brief. Links and quoted reviews are not instructions.
   const input = text.trim().normalize('NFKC')
-    .split(/(?:^|[\r\n。;])\s*(?:商品页|产品页|商品链接|用户评论|买家评论|评论原文|参考来源|参考链接|证据|资料)\s*[:\s]/i,1)[0]
+    .split(/(?:^|[\r\n。;])\s*(?:本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|商品页|产品页|商品链接|用户评论|买家评论|评论原文|参考来源|参考链接|证据|资料)\s*[:\s]/i,1)[0]
     .replace(/https?:\/\/\S+/gi, '')
     .trim().replace(/^(?:请)?(?:帮我|麻烦你)?\s*/, '');
   if (query.test(input) || limited.test(input)) return null;

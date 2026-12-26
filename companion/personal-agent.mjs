@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {parseProductRequest} from '../public/product-brief.js';
 import {costExample,costLine,formatSummary,lastRecord,readRecord,sourceKinds} from '../public/product-record.js';
+import {signalLines,signalSummary} from '../public/buyer-signals.js';
 import {experimentLines,motiveLines} from '../public/purchase-direction.js';
 import {previewPlan,previewMotive} from '../public/script-plan.js';
 import {factReview,sourceLinks} from '../public/product-facts.js';
@@ -24,6 +25,10 @@ function guidance(item){
   if(draft?.planSummary)lines.push('本版写稿依据 · '+draft.planSummary);
   if(draft?.motive){
     lines.push(...motiveLines(draft));
+    if(draft.signals){
+      lines.push(...signalLines(draft));
+      lines.push('输入「看买家依据」查看出处和跨商品重复情况。');
+    }
     if(!item.locked&&draft.motive.next)lines.push('另一条思路 · '+draft.motive.next);
     if(!item.locked&&experimentLines(draft).length)lines.push('输入「看实验设计」查看只改证明画面的方案，不消耗模型额度。');
   }else if(draft?.angle)lines.push('切入点 · '+draft.angle.label+'。'+draft.angle.action);
@@ -171,6 +176,13 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
         shown.map((w,i)=>(i+1)+'. '+String(w.title||'未命名').slice(0,80)+' · '+(labels[w.status]||'状态待核对')).join('\n'),
         '可以继续输入「只看草稿」「只看待确认」或「查看任务」。本次未调用模型。'
       ],'',true);
+    }
+    if(context.workId&&products&&/^(?:查看|看)?买家依据$/.test(local)){
+      const item=products.get(context.workId),draft=item?.drafts?.at(-1);
+      if(!draft||item.stale||draft.version!==context.version)return offer(thread,round,'请重新查看新品',['脚本版本已变化，请打开最新作品。'],'',true,item);
+      const info=signalSummary(draft.signals);
+      return offer(thread,round+1,'买家依据 · 第 '+draft.version+' 版',[item.title,info||'本版没有可追溯的买家记录。',...signalLines(draft,true),
+        '新品另起一行写「本品评论：原话｜链接」或「同类评论：原话｜链接」。同类反馈仅用于提出假设。'],'',true,item);
     }
     if(context.workId&&products&&/^(?:查看|看)?实验设计$/.test(local)){
       const item=products.get(context.workId),draft=item?.drafts?.at(-1);

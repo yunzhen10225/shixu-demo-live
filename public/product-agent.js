@@ -1,5 +1,6 @@
 import {cleanFact,costLine,formatSummary,lastRecord,sourceKinds,costLabels} from './product-record.js';
 import {costSummary,normalizeCosts} from './production-cost.js';
+import {signalLines,signalSummary} from './buyer-signals.js';
 import {proofExperiment} from './purchase-direction.js';
 import {factReview,sourceLinks} from './product-facts.js';
 import {describeSpecs,noteKinds,specs,draftCheck} from './delivery.js';
@@ -185,15 +186,30 @@ function costsPane(item,selected){
  <button class="btn small" type="submit">保存本版成本</button><p role="alert"></p></form>`}
  ${c.entries.map(r=>`<p>第 ${r.version} 版 · ${esc(costLine(r))}</p>`).join('')}`;
 }
+function buyerPanel(draft){
+ const s=draft.signals;
+ if(!s)return '';
+ const flavor=signalSummary(s);
+ const lines=signalLines(draft,true);
+ const sources=s.quotes.filter(q=>q.source.startsWith('https://'));
+ const repeat=draft.overlap;
+ const finding=repeat?.sequence?'多句沿用同一旧稿':repeat?.exact?'跨商品重复 '+repeat.exact+' 句':'';
+ return `<details data-buyer-panel><summary>买家依据${flavor?' · '+esc(flavor):''}${finding?' · '+esc(finding):''}</summary>
+    ${lines.map(line=>`<p>${esc(line)}</p>`).join('')}
+    ${sources.slice(0,5).map((q,i)=>`<a target="_blank" rel="noopener noreferrer" href="${esc(q.source)}">查看原文 ${i+1} ↗</a>`).join('　')}
+    ${!s.quotes.length?'<p>提交新品时可另起一行写「本品评论：原话｜原帖链接」。其他店铺的评价请用「同类评论」。</p>':''}
+ </details>`;
+}
 function motivePanel(item,draft,index){
  const m=draft.motive;
- if(!m)return draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:'';
+ if(!m)return buyerPanel(draft)+(draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:'');
  const e=proofExperiment(draft);
  const active=index===item.drafts.length-1&&!item.stale&&!item.locked&&item.phase==='done';
  return `<section class="pf-motive">
-   <small>购买动机假设</small><h4>${esc(m.question)}</h4>
+   <small>${m.basis?m.basis.scope==='同类'?'同类反馈启发 · 本品待验证':'买家线索 · 待验证':'购买动机假设'}</small><h4>${esc(m.question)}</h4>
    <p>${esc(m.trigger)}。${esc(m.proof)}。</p>
    <p><b>看完后</b>　${esc(m.decision)}</p>
+   ${buyerPanel(draft)}
    ${draft.comparison?`<small>与上一版相比　${esc(draft.comparison.explanation)}</small>`:''}
    ${e?`<details data-proof-design><summary>实验设计 · 只改证明画面</summary>
      <p>${esc(e.hypothesis)}</p><div class="pf-openings"><p><b>A</b> ${esc(e.a)}</p><p><b>B</b> ${esc(e.b)}</p></div>

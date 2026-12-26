@@ -1,8 +1,9 @@
+import {signalReview,signalSummary} from './buyer-signals.js';
 import {purchaseDirection} from './purchase-direction.js';
 import {sourceBoundaries,sourceRows} from './source-boundaries.js';
 
 const clean=s=>typeof s==='string'?s.trim():'';
-const material=/(?:^|[\r\n。;；，,])\s*(?:商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|评论原文|参考来源|参考链接|资料来源|资料|证据|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|产品页|商品链接)[:：]/;
+const material=/(?:^|[\r\n。;；，,])\s*(?:本品评论|同类评论|同类自述|本品行为|买家行为|视频行为|商品资料|商品说明|说明节选|用户反馈|用户评论|买家评论|评论原文|参考来源|参考链接|资料来源|资料|证据|卖家标注|卖家说明|商品标题|规格|描述|标题|详情|说明|商品页|产品页|商品链接)[:：]/;
 export const requestText=brief=>clean(brief).split(material,1)[0];
 const uniq=values=>[...new Set(values.filter(Boolean))];
 const reasons=rows=>uniq(rows.map(x=>x.reason));
@@ -14,15 +15,16 @@ export function planSummary({required,withheld,measured}){
   return lines.join('。');
 }
 export function previewMotive(item){
-  const m=purchaseDirection(scriptPlan(item).plan);
-  return m?'准备验证 · '+m.question:'';
+  const {plan}=scriptPlan(item);
+  const m=purchaseDirection(plan);
+  return [m?'准备验证 · '+m.question:'',signalSummary(plan.signals),m?.basis?'只借用购买问题，不把经历当作商品事实。':''].filter(Boolean).join('　');
 }
 export const previewPlan=item=>planSummary(sourceBoundaries(item));
 
 // Only copy short identity cues to the director. Full source lines stay on the work record.
 function details(item){
   const labels=sourceRows(item).filter(r=>r.kind==='seller').map(r=>r.text);
-  const cues=/\b(?:(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}|[24][- ]door (?:sedan|coupe)|(?:crew|extended|regular)(?:\/extended)? cab|single double din|stake holes|buckles|rivets|harness|antenna|mesh base|bracket|upper (?:and|&) lower|painted (?:dark )?(?:gray|black)|silver|fold-up)\b/gi;
+  const cues=/\b(?:(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}|[24][- ]door (?:sedan|coupe)|(?:crew|extended|regular)(?:\/extended)? cab|single double din|stake holes|kit|buckles|rivets|harness|antenna|mesh base|bracket|upper (?:and|&) lower|painted (?:dark )?(?:gray|black)|silver|fold-up)\b/gi;
   const ids=/(?:replacement for (?:part )?|replaces |O\.?E\.?\s*)([A-Z]?\d[\d-]{4,}\d)\b/gi;
   const named=/^(?:颜色|外观|款式|可见部件|部件名称|color|finish|style|part name)\s*[:：]\s*([^\d，。；,;:：\n]{1,32})$/i;
   const names=[],codes=[];
@@ -55,7 +57,7 @@ export function scriptPlan(item,angle,locked){
   if(disputed)action='从车型例外切入，再沿货箱指明长度的起止位置，提醒买家核对自己的货箱长度。全程不露读数。';
   const task=requestText(item.brief).replace(/https?:\/\/\S+/ig,'').replace(item.title,()=>remove(item.title));
   const plan={
-    title:remove(item.title),
+    title:remove(item.title),signals:signalReview(item,item.snapshots),
     buyer:{question:remove(research?.pains?.[0]?.tag),scene:remove(research?.real_scenes?.[0]?.scene_name)},
     seller:{cues,identifiers:codes.map(remove).filter(Boolean)},
     measured:measured.map(r=>r.text),
@@ -76,6 +78,9 @@ export function directorInput(work){
     第二镜必须出现的卖家限定字幕:p.subtitle,
     核对动作:p.disputed?'货箱长度有争议，提醒自行核对长度，不出现读数。':undefined,
     拍摄底稿:p.beats,
+    线索边界:p.motive?.basisIndex!=null?'评论仅用于选择问题，不能移植体验或替买家作证。':undefined,
+    近期其他商品用过的句式和动作:p.history?.avoid?.length||p.history?.patterns?.length?p.history:undefined,
+    本轮行为线索:p.behavior,
     拍摄素材:p.beats&&p.motive?'一件未安装的静态样件、商品原页截图和底稿点名的照片或道具。没有包装标签、说明书、第二款实物或内部结构资料。资料文字一律只在商品原页或字幕展示。':undefined,
     本轮购买动机假设:p.motive&&{买家决策:p.motive.question,当下处境:p.motive.trigger,关键证明:p.motive.proof,看完后做什么:p.motive.decision,
       首句A:p.motive.a,首句B:p.motive.b},
@@ -83,7 +88,7 @@ export function directorInput(work){
     仅供修订的上版草稿:work.prior_draft?.shots?work.prior_draft:undefined
   };
 }
-export const directingRules=`当有购买动机假设时，用具体处境引出犹豫，用样件与现有资料让人看到取舍，最后给出和本次选择直接相关的动作。必须保持这个购买目的贯穿。写出具体商品部位，避免换件产品仍原封不动。字幕负责保留限制，不能让整个故事都只说核对适配。用户明确指定的场景和动作优先于示例。假设不能当成真实买家原话或实绩。外观对比只能邀请观察，不得说两者相符、不符、看不出差别或已经装好。画面是待拍计划。把商品名当作识别线索，卖家标注仅用于展示资料和提出核对问题。没有实测时，拍静态样品、手指比对和标签，不能编造拆装步骤、内部结构、工具、易用性、性能或适配结论。实测只允许描述记录中的条件和结果，其他细节仍按未实测处理。原件编号只拍不念，不假定样品上印有编号。
+export const directingRules=`避开近期旧稿的惯用开头、正文、收尾和镜头顺序。让商品特有的部位与情境决定动作。固定资料字幕和人工锁定内容不变。当有购买动机假设时，用具体处境引出犹豫，用样件与现有资料让人看到取舍，最后给出和本次选择直接相关的动作。必须保持这个购买目的贯穿。写出具体商品部位，避免换件产品仍原封不动。字幕负责保留限制，不能让整个故事都只说核对适配。用户明确指定的场景和动作优先于示例。假设不能当成真实买家原话或实绩。外观对比只能邀请观察，不得说两者相符、不符、看不出差别或已经装好。画面是待拍计划。把商品名当作识别线索，卖家标注仅用于展示资料和提出核对问题。没有实测时，拍静态样品、手指比对和标签，不能编造拆装步骤、内部结构、工具、易用性、性能或适配结论。实测只允许描述记录中的条件和结果，其他细节仍按未实测处理。原件编号只拍不念，不假定样品上印有编号。
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
@@ -147,14 +152,14 @@ export function outline(plan,angle,language,motive){
     surface:['拉近到一条边缘，让观众猜全貌','保持样件未安装，平移展示局部轮廓与邻近表面','拉远，将两者放在同一光线下，请买家判断外观搭配'],
     action:['从空间或连接位置提出疑问','手指沿静置样件轮廓移动，停在使用空间旁','保留全景，展示买家需要预留和核对的位置']
   };
-  const lead=openingLine(plan,motive);
+  const lead=motive?.lead||openingLine(plan,motive);
   const [opening,proof,ending]=motive?[motive.trigger,motive.proof,motive.decision]:shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
-  const literal=kind==='drive'?'Compare your drivetrain with the listing.':limits.length===1&&/^[a-z0-9 "'×.-]+$/i.test(limits[0])&&
+  const literal=kind==='drive'&&motive?.basisIndex!=null?'Compare the listed drivetrain with your current setup.':kind==='drive'?'Compare your drivetrain with the listing.':limits.length===1&&/^[a-z0-9 "'×.-]+$/i.test(limits[0])&&
     limits[0].split(/\s+/).length<=8&&!port?'The listing says: '+limits[0].replace(/\.$/,'')+'.':undefined;
   return [
     {time_range:'0–3s',opening,...(lead?{voiceover:lead}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
     {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),...(motive?.key==='missing'&&missing?{visible_result:'商品原页写明「'+missing+'」'}:{}),voiceover:!motive||['missing','exclude','market','drive'].includes(motive.key)?literal:undefined},
-    {time_range:'9–15s',visual:ending,...(motive?.key==='connector'?{voiceover:'Photograph your connector before you order.'}:
+    {time_range:'9–15s',visual:ending,...(motive?.close?{voiceover:motive.close}:motive?.key==='connector'?{voiceover:'Photograph your connector before you order.'}:
        motive?.key==='trace'?{voiceover:'No marking? Ask the seller first.'}:
        motive?.key==='geometry'&&plan.disputed?{voiceover:'Measure your actual bed length before ordering.'}:{})}
   ];
@@ -187,6 +192,10 @@ export function reserveCaption(plan,angle,task){
   plan.seller.identifiers=[];
   if(plan.motive&& !['connector','trace'].includes(plan.motive.key)){
     plan.beats[1].visual=plan.motive.proof+(plan.subtitle.length?'。资料字幕「'+plan.subtitle.join('」「')+'」':'');
+    return redact(task);
+  }
+  if(angle.key==='trace'&&plan.motive?.close){
+    plan.beats[1].voiceover='Read each character against the original label.';
     return redact(task);
   }
   plan.beats[1].visual=label.length?

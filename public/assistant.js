@@ -42,7 +42,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
    $('follow').hidden=!!draft||running;
    $('recent').closest('section').hidden=!!draft||running||!recent().length;
    root.querySelectorAll('[data-assist]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.assist===kind));
-   input.placeholder=kind==='lookup'&&here&&getState().business?.some(s=>s.workId===here)?'离经营目标还差多少？预算还剩多少？下一轮该测什么？':kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名、市场和要求，或直接问我作品进度…'):examples[kind];
+   input.placeholder=kind==='lookup'&&here&&getState().business?.some(s=>s.workId===here)?'离经营目标还差多少？预算还剩多少？下一轮该测什么？':kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名和要求。另起一行附「本品评论：原话｜原帖链接」或「同类评论：原话｜原帖链接」'):examples[kind];
    const list=recent();
    const w=list.find(w=>w.id===activeId);
    const r=w&&getState().results.find(r=>r.workId===w.id);
