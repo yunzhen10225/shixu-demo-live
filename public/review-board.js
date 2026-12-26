@@ -68,7 +68,7 @@ function record(state,r,esc,icon) {
   const values=[['播放量',fmt(s.views)],['3 秒留存',pct(s.retention_3s)],['完播率',pct(s.completion_rate)],
     ['商品点击',fmt(s.product_clicks)],['订单',fmt(s.orders)],['盲评分',fmt(s.blind_score_v0)]];
   const extras=[['点赞',s.likes],['评论',s.comments],['分享',s.shares],['广告花费',s.ad_cost],['成交额',s.gmv],['平均观看（秒）',s.avg_watch_seconds]].filter(([,n])=>n!=null);
-  const meta=[r.platform,s.account,s.traffic_source,r.hours!=null?'发布后 '+Math.floor(r.hours*10)/10+' 小时':'',s.captured_at?'采集于 '+time(s.captured_at):''].filter(Boolean).join(' · ');
+  const meta=[r.platform,s.account,s.traffic_source,s.currency,r.hours!=null?'发布后 '+Math.floor(r.hours*10)/10+' 小时':'',s.captured_at?'采集于 '+time(s.captured_at):''].filter(Boolean).join(' · ');
   return `<article class="metrics rb-record" data-review-row="${kind}">
     <div class="section-top"><div class="rb-name"><span class="token ${needsAttention(r)?'amber':kind==='eligible'?'sage':'gray'}">${labels[kind]}</span>
     <strong>${esc(s.video_id || '未命名视频')}</strong></div>

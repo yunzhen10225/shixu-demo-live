@@ -88,6 +88,11 @@ export function parseMetrics(fields) {
     source: readText(fields, 'source', '数据来源') || 'manual',
     traffic_source: readText(fields, 'traffic_source', '流量来源') || '未知'
   };
+  if(fields.currency){
+    const currency=readText(fields,'currency','金额币种').toUpperCase();
+    if(!['USD','CNY','EUR'].includes(currency))invalid('currency','目前支持 USD、CNY 和 EUR，请选择同一币种。');
+    data.currency=currency;
+  }
   for (const key of Object.keys(metrics)) data[key] = readMetric(key, fields[key]);
   return data;
 }

@@ -1,3 +1,4 @@
+import {businessReply,businessAsk} from './business-view.js';
 import {parseProductRequest} from './product-brief.js';
 import {queueHtml,cloudRequest,projectUrl,signIn,mountProducts} from './product-agent.js';
 import {parseBrief,tasks,excerpt,intent} from './brief.js';
@@ -39,12 +40,12 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
    $('follow').hidden=!!draft||running;
    $('recent').closest('section').hidden=!!draft||running||!recent().length;
    root.querySelectorAll('[data-assist]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.assist===kind));
-   input.placeholder=kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名、市场和要求，或直接问我作品进度…'):examples[kind];
+   input.placeholder=kind==='lookup'&&here&&getState().business?.some(s=>s.workId===here)?'离经营目标还差多少？预算还剩多少？下一轮该测什么？':kind==='lookup'?(agent.active()?'继续问，或输入新的任务…':'新品：产品名、市场和要求，或直接问我作品进度…'):examples[kind];
    const list=recent();
    const w=list.find(w=>w.id===activeId);
    const r=w&&getState().results.find(r=>r.workId===w.id);
    $('recent').innerHTML=list.slice(0,6).map(w=>`<button class="fa-history" data-history="${esc(w.id)}"><b>${esc(w.title)}</b><small>${esc(tasks[w.module]||'作品')} · ${w.status==='running'?'运行中':w.status==='draft'?'草稿':'查看结果'}</small></button>`).join('')||'<p>在这里提交的任务会保存在当前浏览器的作品列表里。</p>';
-   $('conversation').innerHTML=command?.key==='products'?`<section class="fa-card">${queueHtml('wide')}</section>`:command?
+   $('conversation').innerHTML=command?.key==='business'?businessReply(getState(),command.id,command.text):command?.key==='products'?`<section class="fa-card">${queueHtml('wide')}</section>`:command?
     `<div class="fa-ask">${esc(command.text)}</div><section class="fa-card"><h3>接下来可以在这里操作</h3><div class="actions">${workspaceButton(command.key)}</div></section>`:
     draft?
     `<section class="fa-card"><div class="between"><h3>${esc(tasks[draft.module]||'新品调研与脚本')} · 待确认</h3><button class="small-link" id="fa-edit">修改要求</button></div>
@@ -96,6 +97,10 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
        command=null;
        draft={...product,module:'product',requestId:crypto.randomUUID()};
        draw();return;
+     }
+     if(kind==='lookup'&&businessAsk(input.value.trim())&&!/^(?:写脚本|调研|做调研|脚本|复盘)[：:\s]/.test(input.value)){
+       const text=input.value.trim(), id=here||scope||activeId;
+       clear();command={key:'business',text,id};draw();return;
      }
      const key=kind==='lookup'&&workspaceAction(input.value);
      command=null;

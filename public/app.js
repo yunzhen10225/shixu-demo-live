@@ -1,3 +1,4 @@
+import {createBusiness,businessLink,resolveWork,homeBusiness} from './business-view.js';
 import {mountProducts,queueHtml,workHtml,mountProduct} from './product-agent.js';
 import './demo-adapter.js';
 import {createCenter} from './model-center.js';
@@ -459,7 +460,7 @@ const sessionRead=k=>{try{return sessionStorage.getItem('shixu:'+k)}catch{return
 const sessionWrite=(k,v)=>{try{sessionStorage.setItem('shixu:'+k,v)}catch{}};
 function shell(content){
  const waiting=pendingItems().length+reviewCounts(reviewData.rows).attention;
- const title=route==='models'?'模型与用量':route==='assistant'?'拾序 Agent':route==='studio'?'拆解与复刻':navItems.find(x=>x[0]===route)?.[1]||'工作台';
+ const title=route==='business'?'经营目标与实验':route==='models'?'模型与用量':route==='assistant'?'拾序 Agent':route==='studio'?'拆解与复刻':navItems.find(x=>x[0]===route)?.[1]||'工作台';
  const current=state.works.find(w=>w.id===selected);
  const nav=([id,name,ic])=>`<button type="button" class="nav-item ${route===id?'active':''}" data-route="${id}" ${route===id?'aria-current="page"':''}>${icon(ic)}<span>${name}</span></button>`;
  document.title=(current?.title||title)+' · 拾序';
@@ -467,7 +468,7 @@ function shell(content){
  <aside class="sidebar"><button class="wordmark" data-route="home" aria-label="拾序工作台">
  <svg viewBox="0 0 38 38" aria-hidden="true"><path stroke="none" fill="#deebc6" d="M3 9Q3 6 6 5L24 0 36 6 14 14Z"/><path fill="#9ac5a3" stroke="none" d="M3 12 14 17 36 9 36 17 14 25 3 20Z"/><path fill="#f2bd76" stroke="none" d="M3 23 14 28 36 20 36 28 14 36 3 31Z"/></svg>
  <strong>拾序</strong></button>
- <nav class="nav" aria-label="主导航">${nav(['assistant','拾序 Agent','chat'])}<span class="nav-label">创作空间</span>${navItems.slice(0,3).map(nav).join('')}${nav(['studio','拆解与复刻','cut'])}<span class="nav-label">资源管理</span>${navItems.slice(3,5).map(nav).join('')}${nav(['models','模型与用量','models'])}</nav>
+ <nav class="nav" aria-label="主导航">${nav(['assistant','拾序 Agent','chat'])}<span class="nav-label">创作空间</span>${navItems.slice(0,2).map(nav).join('')}${nav(['business','经营目标与实验','flag'])}${nav(navItems[2])}${nav(['studio','拆解与复刻','cut'])}<span class="nav-label">资源管理</span>${navItems.slice(3,5).map(nav).join('')}${nav(['models','模型与用量','models'])}</nav>
  <div class="rail-foot">${nav(navItems[5])}<button class="device" data-ux="storage">${icon('device')}<span>数据存储<small>云端与浏览器</small></span>${icon('right')}</button></div></aside>
  <main class="main"><header class="topbar"><div class="crumb"><button data-route="home" aria-label="返回工作台">${icon('panels')}<span>我的空间</span></button>${icon('right')}<button data-route="${route}">${title}</button>${current?icon('right')+'<span>'+esc(current.title)+'</span>':''}</div>
  <div class="bar-tools"><button class="find-any" data-ux="search" aria-label="搜索工作台">${icon('search')}<span>搜索作品、素材和方法</span><kbd>Ctrl K</kbd></button>
@@ -545,7 +546,7 @@ function home(){
   ${reviews.total?`<section class="surface day-reviews"><div class="section-top"><h2>发布跟进</h2><button class="small-link" data-route="diagnosis">复盘与诊断 ${icon('right')}</button></div><div class="day-stats">
   ${stat('待处理',reviews.attention,'data-route="diagnosis" data-filter="attention"')}${stat('观察中',reviews.waiting,'data-route="diagnosis" data-filter="waiting"')}${stat('已纳入',reviews.eligible,'data-route="diagnosis" data-filter="eligible"')}</div></section>`:''}
   </div>
-  <div class="resources"><section class="surface">${queueHtml()}</section><section class="surface"><div class="section-top"><h2>常用工具</h2></div><div class="desk-tools">${shortcuts.map(([ic,t,attrs])=>`<button ${attrs}><span class="mini-art ${ic}">${icon(ic)}</span>${t}</button>`).join('')}</div></section>
+  <div class="resources">${homeBusiness(state)}<section class="surface">${queueHtml()}</section><section class="surface"><div class="section-top"><h2>常用工具</h2></div><div class="desk-tools">${shortcuts.map(([ic,t,attrs])=>`<button ${attrs}><span class="mini-art ${ic}">${icon(ic)}</span>${t}</button>`).join('')}</div></section>
   <section class="surface"><div class="section-top"><h2>最近素材</h2><button class="small-link" data-route="library">素材库 ${icon('right')}</button></div><div class="photo-strip">${photos.map(a=>`<button data-asset="${esc(a.id)}" title="${esc(a.title)}"><img alt="${esc(a.title)}" src="${esc(assetFileUrl(a))}"></button>`).join('')||'暂无图片'}</div></section></div>
  </div>`;
 }
@@ -724,7 +725,7 @@ function detail(){
  ${['breakdown','ads','shop'].map(id=>go(id,labelOf(id))).join('')}${viewStage==='breakdown'?'':remakeButton(w.id)}
  <button class="btn" data-eval-result="${esc(script?.id||'')}" data-work-id="${esc(w.id)}">脚本盲评</button></div></details>`;
  const desk=renderDesk(state,w,viewStage,focusedResult);
- return pageTitle(w.title,`<span class="token ${progress.tone}">${progress.title}</span><button class="btn" type="button" data-desk="trace" data-owner="${esc(w.id)}">过程与归因</button>${tools}`,subLine)+
+ return pageTitle(w.title,`<span class="token ${progress.tone}">${progress.title}</span>${businessLink(state,w)}<button class="btn" type="button" data-desk="trace" data-owner="${esc(w.id)}">过程与归因</button>${tools}`,subLine)+
  `<div class="workflow" aria-label="创作进度">${steps}</div>${stageBanner}
  <div class="details sx-dual-workspace"><section class="sx-detail-main">
  ${viewStage==='breakdown'?`<div class="rm-cta"><strong>按参考视频的动作和节奏制作</strong>${remakeButton(w.id,'用 Hypit 复刻')}</div>`:''}
@@ -737,7 +738,7 @@ function detail(){
 const reviewView={tab:'all',account:'',example:false};
 let reviewData={rows:[],eligible:[]};
 function diagnosis(){
- return pageTitle('复盘与诊断',`<button class="btn primary" data-action="snapshot">${icon('plus')}记录发布数据</button>`,'手动记录保存在当前浏览器')+
+ return pageTitle('复盘与诊断',`<button class="btn" data-route="business">经营目标与实验</button><button class="btn primary" data-action="snapshot">${icon('plus')}记录发布数据</button>`,'手动记录保存在当前浏览器')+
    reviewBoard(state,reviewData.rows,reviewView,{esc,icon,workList});
 }
 function showBoard(focus) {
@@ -785,7 +786,9 @@ function settings(){
  <section class="surface"><h2>恢复初始示例</h2><p>只清除当前浏览器的演示记录，云端作品会保留。</p><button class="btn danger" data-ux="reset">重置演示数据</button></section></div>`);
 }
 let productId='';
-const pageViews={models:()=>'<div id="models-mount"></div>',assistant:()=>productId?workHtml(productId):'<div id="assistant-mount"></div>',studio:()=>'<div id="studio-mount"></div>',home,tasks,diagnosis,library,methods:methodsView,settings};
+const businessView={id:'',example:false,mode:'default'};
+const business=createBusiness({getState:()=>state,view:businessView,api,modal,toast,refresh,render,snapshotForm,pageTitle});
+const pageViews={business,models:()=>'<div id="models-mount"></div>',assistant:()=>productId?workHtml(productId):'<div id="assistant-mount"></div>',studio:()=>'<div id="studio-mount"></div>',home,tasks,diagnosis,library,methods:methodsView,settings};
 let remake,remakeEntry;
 let mountCenter,mountAssistant,agentEntry=new URL(location.href).searchParams.get('try')==='review'?'example':null;
 const agentPanel=document.createElement('dialog');
@@ -799,11 +802,11 @@ function assistant(){
 }
 function showAssistant(){
  if(route==='assistant')return;
- const work=state.works.find(w=>w.id===selected);
+ const work=route==='business'&&!businessView.example?resolveWork(state,businessView.id):state.works.find(w=>w.id===selected);
  const script=work&&active(state,work,'script');
  const title=work?.title||$('.crumb button:last-of-type')?.textContent||'工作台';
  $('#agent-quick').innerHTML=work?
-   `<button class="btn small" data-desk="trace" data-owner="${esc(work.id)}">过程与归因</button>`+
+   businessLink(state,work)+`<button class="btn small" data-desk="trace" data-owner="${esc(work.id)}">过程与归因</button>`+
     (script?`<button class="btn small" data-eval-result="${esc(script.id)}" data-work-id="${esc(work.id)}">脚本盲评</button>`:'')+
     (work.module==='breakdown'?remakeButton(work.id):''):
    (pageActions[route]||[]).map(workspaceButton).join('');
@@ -842,6 +845,7 @@ function readLocation(){
  productId=view==='assistant'&&/^work-[\w-]+$/.test(params.get('product'))?params.get('product'):'';
  selected=state.works.some(w=>w.id===key)?key:null;
  route=selected?'tasks':params.get('methods')==='knowledge'?'methods':Object.hasOwn(pageViews,view)?view:'home';
+ Object.assign(businessView,{id:params.get('project')||'',example:route==='business'&&params.get('sample')==='1',mode:'default'});
  reviewView.example=route==='diagnosis'&&params.get('sample')==='1';
  reviewView.tab=route==='diagnosis'&&params.get('reviewTab')||'all';
  reviewView.account='';
@@ -866,13 +870,17 @@ function render(){
  }
  if(route!=='assistant')productId='';
  const dest=new URL(location.href);
- for(const k of ['product','work','stage','reference','methods','tests','view','section','try','sample','reviewTab'])dest.searchParams.delete(k);
+ for(const k of ['product','work','stage','reference','methods','tests','view','section','try','sample','reviewTab','project'])dest.searchParams.delete(k);
  dest.hash='';
  if(selected){
   dest.searchParams.set('work',selected);
   if(viewingStageByWork[selected])dest.searchParams.set('stage',viewingStageByWork[selected]);
  }else if(route==='methods')dest.searchParams.set('methods','knowledge');
  else if(route!=='home')dest.searchParams.set('view',route);
+ if(route==='business'){
+   if(businessView.example)dest.searchParams.set('sample','1');
+   else {businessView.id=resolveWork(state,businessView.id)?.id||'';if(businessView.id)dest.searchParams.set('project',businessView.id)}
+ }
  if(route==='diagnosis'){
    if(reviewView.example)dest.searchParams.set('sample','1');
    else if(reviewView.tab!=='all')dest.searchParams.set('reviewTab',reviewView.tab);
@@ -968,6 +976,7 @@ function snapshotForm(rid,entry=null){
  ${field('traffic_source','流量来源','list="traffic-options" placeholder="如自然推荐、广告"')+field('views','播放量')}
  </div>
  <datalist id="traffic-options"><option>自然推荐</option><option>广告</option><option>直播</option><option>商品卡</option></datalist>
+ <label class="field">金额币种<select name="currency"><option value="">未注明（按目标币种核对）</option><option>USD</option><option>CNY</option><option>EUR</option></select></label>
  <p class="hint">时间按本机时区填写。未提供的指标留空，实际为零时填 0。</p>
  <div class="form-grid three">
  ${field('retention_3s','3 秒留存率 (%)')+field('completion_rate','完播率 (%)')+field('avg_watch_seconds','平均观看 (秒)')}
@@ -979,7 +988,7 @@ function snapshotForm(rid,entry=null){
  <div class="form-foot"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="submit">保存数据</button></div></form>`);
  if(!entry)return;
  const fields=$('#snapshot-form').elements, s=entry.snap;
- for(const name of ['video_id','account','platform','traffic_source','published_at',...(append?[]:['captured_at','views','retention_3s','completion_rate','product_clicks','orders','avg_watch_seconds','gmv','ad_cost','blind_score_v0'])]){
+ for(const name of ['video_id','account','platform','currency','traffic_source','published_at',...(append?[]:['captured_at','views','retention_3s','completion_rate','product_clicks','orders','avg_watch_seconds','gmv','ad_cost','blind_score_v0'])]){
    const v=s[name];
    if(v==null)continue;
    if(name.endsWith('_at')){
@@ -1021,7 +1030,7 @@ function metricError(f,err){
 }
 function rejectAssetForm(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(!usableAsset(a))return preview(key);modal('停用素材',`<form id="asset-reject-form" data-id="${esc(a.id)}"><p>${esc(a.title)}</p><div class="field"><label for="rejection-note">具体停用原因</label><textarea id="rejection-note" name="note" required minlength="8" autofocus placeholder="至少8字，说明错误、过期或不再适用的具体原因。"></textarea></div><p class="hint">原文件和历史记录保留，后续任务与制作不再使用这份素材。</p><div class="form-foot"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn danger">保存原因并停用</button></div></form>`);}
 async function preview(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(a.creative_reference)return creativeReferencePreview(a);let media='';const directUrl=assetFileUrl(a);const fetchSrc=directUrl||`/api/assets/${encodeURIComponent(a.id)}/file`;if(['.webp','.png','.jpg','.jpeg','.gif'].includes(a.extension))media=directUrl?`<img class="preview-large" src="${esc(directUrl)}" alt="${esc(a.title)}">`:`<div class="note">云端演示沙盒未打包该历史图片原件，保留元数据与指纹供查阅。</div>`;else if(videoAssets().includes(a)||a.extension==='.mp4')media=directUrl?`<video class="preview-large" controls src="${esc(directUrl)}"></video>`:`<div class="note">云端演示沙盒未打包该视频原件，保留元数据与指纹供查阅。</div>`;else if(['.mp3','.wav'].includes(a.extension))media=directUrl?`<audio controls src="${esc(directUrl)}"></audio>`:`<div class="note">云端演示沙盒未打包该音频原件。</div>`;else if(['.md','.txt','.csv','.json','.srt','.vtt'].includes(a.extension)){const text=await fetch(fetchSrc).then(r=>r.text());media=`<pre class="file-text">${esc(text.slice(0,24000))}</pre>`;}else media=directUrl?`<a class="btn" href="${esc(directUrl)}" target="_blank" rel="noopener">打开已登记文件</a>`:`<div class="note">该文件仅在本地索引中登记，云端沙盒未包含二进制原件。</div>`;modal('素材详情',`${media}<div class="section-heading"><h2>${esc(a.title)}</h2>${badge('muted',assetVerificationText(a))}</div><div class="metadata"><div><label>素材来源（用户声明）</label><p>${esc(originNames[a.origin]||originNames.unknown)}</p></div><div><label>使用状态</label><p>${esc(assetVerificationText(a))}</p></div>${!usableAsset(a)?`<div><label>停用原因</label><p>${esc(a.rejection_note||'未登记具体原因')}</p></div>`:''}<div><label>用途与备注</label><p>${esc(a.note||'未填写')}</p></div><div><label>标签</label><p>${esc(a.tags.join(' · ')||'未填写')}</p></div><div><label>原始文件</label><p>${esc(a.path)}</p></div><div><label>来源与范围</label><p>${esc(a.source_url||'本地文件')}<br>市场：${esc(a.market)} · 使用范围：${esc(a.rights)}</p></div><div><label>内容指纹</label><p>${esc(a.sha256)}</p></div></div>${usableAsset(a)?`<div class="card-actions">${videoAssets().includes(a)?`<button class="btn primary" data-remake-asset="${esc(a.id)}">拆解与复刻</button>`:''}<button class="btn danger" data-asset-reject="${esc(a.id)}">停用这份素材</button></div>`:''}`);}
-document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene],[data-adopt-hook-card],[data-adopt-cta-card]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.methodFb){const res=await api('/method-feedback','POST',{method_id:b.dataset.methodId,verdict:b.dataset.methodFb,work_id:b.dataset.workId||'',work_title:b.dataset.workTitle||'',video_id:b.dataset.videoId||''});const stageTitle=STAGE_LABELS[b.dataset.methodStage]||'对应阶段';toast(res.action==='removed'?'已撤销该条方法卡反馈':b.dataset.methodFb==='up'?`已记录「${stageTitle}」人工偏好 · 适用`:`已记录「${stageTitle}」人工偏好 · 不适用`);state=await api('/state');return showBoard();}if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSearch='';taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='tasks'&&route==='home'){taskGroup='all';taskSearch='';}if(b.dataset.route==='diagnosis')Object.assign(reviewView,{tab:b.dataset.filter||'all',account:'',example:b.dataset.sample==='1'});if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
+document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene],[data-adopt-hook-card],[data-adopt-cta-card]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.methodFb){const res=await api('/method-feedback','POST',{method_id:b.dataset.methodId,verdict:b.dataset.methodFb,work_id:b.dataset.workId||'',work_title:b.dataset.workTitle||'',video_id:b.dataset.videoId||''});const stageTitle=STAGE_LABELS[b.dataset.methodStage]||'对应阶段';toast(res.action==='removed'?'已撤销该条方法卡反馈':b.dataset.methodFb==='up'?`已记录「${stageTitle}」人工偏好 · 适用`:`已记录「${stageTitle}」人工偏好 · 不适用`);state=await api('/state');return showBoard();}if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSearch='';taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='business')Object.assign(businessView,{id:b.dataset.focusWork||selected||'',example:b.dataset.sample==='1',mode:'default'});if(b.dataset.route==='tasks'&&route==='home'){taskGroup='all';taskSearch='';}if(b.dataset.route==='diagnosis')Object.assign(reviewView,{tab:b.dataset.filter||'all',account:'',example:b.dataset.sample==='1'});if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
  const wid=b.dataset.workId||selected;
  if(state.works.find(x=>x.id===wid)?.module===b.dataset.stepStage)delete viewingStageByWork[wid];
  else viewingStageByWork[wid]=b.dataset.stepStage;

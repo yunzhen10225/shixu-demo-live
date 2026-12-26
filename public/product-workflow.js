@@ -186,7 +186,7 @@ export function initProductFlow({ api, esc, modal, refresh, openWork, getState, 
         <label class="field">竞品阶段与渠道机会<textarea name="marketSignal" placeholder="时间、变化、出处与反例"></textarea></label>
       </div></details>
       <p class="hint">开始调研后会把填写的内容和选中资料的文字说明发送给 AI。</p>
-      <div class="form-foot"><button type="submit" class="btn primary" value="run" style="order:2">创建并调研</button><button type="submit" class="btn" value="draft" style="order:1">先存草稿</button></div></form>`);
+      <div class="form-foot"><button type="submit" class="btn primary" value="run" style="order:2">创建并调研</button><button type="submit" class="btn" value="draft" style="order:1">先存草稿</button><button type="submit" class="btn" value="goal" style="order:1">保存并设目标</button></div></form>`);
   }
 
   const workflowForm = (key, state, action, title, fields, label) => modal(title,
@@ -286,13 +286,18 @@ export function initProductFlow({ api, esc, modal, refresh, openWork, getState, 
         pendingImages = [];
         const assetIds = [...new Set([...uploadedIds, ...data.getAll('asset_ids')])];
         const work = await api('/works', 'POST', {
-          product_workflow: true, run: button.value!=='draft', strategy:{sources:data.get('sources'),marketSignal:data.get('marketSignal'),proof:data.get('proof')}, title, brief: data.get('brief'),
+          product_workflow: true, run: button.value==='run', strategy:{sources:data.get('sources'),marketSignal:data.get('marketSignal'),proof:data.get('proof')}, title, brief: data.get('brief'),
           market, platform,
           creative_requirements: { max_duration_seconds: Number(data.get('duration')), language: langMap[market] || 'en-US', max_wpm: 180 },
           asset_ids: assetIds
         });
         close();
-        return await openWork(work.id);
+        await openWork(work.id);
+        if(button.value==='goal'){
+          document.querySelector('.page-title [data-route="business"]')?.click();
+          document.querySelector('[data-biz=goal]')?.click();
+        }
+        return;
       }
       const payload = { ...Object.fromEntries(data), revision: Number(data.get('revision')) };
       const result = await api(endpoint(workKey) + '/' + flowKind, 'POST', payload);

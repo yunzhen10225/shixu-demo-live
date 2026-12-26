@@ -1,3 +1,4 @@
+import {creativeGoal} from './business.js';
 import {checkScript, checkProduction} from './checks.js';
 import {methods,recommendMethods,recommendStageSlots,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
 import {demo as isDemoSample,observation,compareOpenings} from './attribution.js';
@@ -448,6 +449,8 @@ export function prepare(state,w){
   const {generated_frames,review_log,comparisonVideos,...safe}=w;
   const prior=state.results.find(r=>r.id===w.previous_id&&r.workId===w.parent_id&&!r.failed&&r.module===w.module);
   if(prior)safe.prior_draft=String(prior.report||prior.summary||'').slice(0,6000);
+  const creative=creativeGoal(state,w.id);
+  if(creative)safe.brief=[safe.brief,creative].filter(Boolean).join('\n');
   const snap=reviewSnapshot(state,w,script);
   if(w.module==='review'){
     const note=snap?observation(snap):null;

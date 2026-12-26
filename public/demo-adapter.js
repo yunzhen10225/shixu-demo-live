@@ -1,3 +1,4 @@
+import {businessAction} from './business.js';
 import {selectReviewSamples} from './review-samples.js';
 import {modelRequest} from './model-access.js';
 import {updateDesk,checks,runIssue,editScript,experiments,snapshot,invalidate,active,prepare,reviewSnapshot} from './flow.js';
@@ -233,6 +234,12 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
         saveState(body.action!=='syncNeedsChoice');
         return jsonResp(item,201);
       }catch(e){return jsonResp({error:e.message},400);}
+    }
+    if (path === '/api/business' && method === 'POST') {
+      try {
+        const session=businessAction(state,body);
+        return jsonResp({id:session.id,persisted:saveState()});
+      }catch(e){return jsonResp({error:e.message},400)}
     }
     if (path === '/api/state' && method === 'GET') {
       const seed=await seedPromise;
@@ -535,6 +542,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
       state.works = (state.works || []).filter(x => x.id !== id);
       state.results = (state.results || []).filter(r => r.workId !== id);
       state.cards = (state.cards || []).filter(c => c.workId !== id);
+      if(state.business)state.business=state.business.filter(session=>session.workId!==id);
       state.process_events=(state.process_events||[]).filter(x=>x.work_id!==id);
       saveState(true);
       return jsonResp({ ok: true, deleted: id });
