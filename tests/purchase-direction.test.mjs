@@ -60,3 +60,12 @@ test('证明画面实验从作品带入，一处有差别，未发布不判胜�
  assert.deepEqual(state.business[0].plans[0].pairs,[]);
  assert.equal(state.snapshots.length,0);
 });
+
+test('没有实测的外观对比以观察任务开场，不能预设搭配结果',async()=>{
+ const {outline}=await import('../public/script-plan.js');
+ const motive={key:'finish',trigger:'样件同框',proof:'比较光泽',decision:'观察远景'};
+ const work={title:'车门盖板',subtitle:[],seller:{identifiers:[],cues:[]}};
+ const build=language=>outline(work,{key:'finish'},language,motive);
+ assert.match(build('en-US')[0].voiceover,/^Watch /);
+ assert.doesNotMatch(build('en-US')[0].voiceover,/match|same|blend/i);
+});
