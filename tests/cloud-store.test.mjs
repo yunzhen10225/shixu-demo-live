@@ -205,3 +205,20 @@ test('同一脚本的飞书修正、网页版判断、撤回和旧卡保护均�
   assert.equal(flow.get(other.id).suggestions.length,0);
   assert.equal(calls.length,5);
 });
+
+test('旧作品缺少时长类型和首句标记时，飞书卡片与网页检查使用同一份需求',async t=>{
+  const {ops,ledger}=memory(t).open();
+  const flow=createProductFlow(ops,{stage:async input=>input.work.module==='needs'?research:script});
+  const item=await flow.begin({...request,text:request.text+'，给两个只改首句的版本'}).done;
+  const saved=ops.get('product_run',item.id);
+  delete saved.creative_requirements.duration_mode;
+  delete saved.creative_requirements.opening_pair;
+  delete saved.drafts[0].requirements;
+  ops.save('product_run',saved);
+  assert.match(flow.get(item.id).drafts[0].check.errors.join(' '),/写满 15 秒/);
+  const cards=[];
+  const client=createPersonalAgent({owner,ledger,products:flow,send:async({card})=>{cards.push(card);return 'card-legacy'}});
+  await client.handle({type:'im.message.receive_v1',chat_type:'p2p',sender_type:'user',sender_id:owner,
+    message_type:'text',content:'查看新品',message_id:'msg-legacy'});
+  assert.match(JSON.stringify(cards[0]),/要求写满 15 秒 · 只换首句/);
+});

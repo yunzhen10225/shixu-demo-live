@@ -155,7 +155,7 @@ function script(item,index){
  return `<div class="pf-line"><h3>${check.seconds?esc(check.seconds)+' 秒分镜':'分镜时间待核实'}</h3>
    <div class="pf-actions">${item.drafts.length>1?`<select aria-label="脚本版本" data-version>${item.drafts.map((d,i)=>`<option value="${i}" ${i===index?'selected':''}>第 ${i+1} 版</option>`).join('')}</select>`:''}
    <button type="button" class="small-link" data-pf-copy>${check.ok?'复制脚本':'复制待改稿'}</button></div></div>
-   <small>任务要求 · ${esc(describeSpecs(draft.requirements||specs(item)))}</small>
+   <small>任务要求 · ${esc(describeSpecs(specs(item,draft)))}</small>
    ${issues(check)}
    ${draft.change?`<details><summary>第 ${index+1} 版改了什么</summary><p>${esc(draft.changes?.join('、')||'未发现时间、画面或口播变化')}</p><pre>${esc(draft.change)}</pre></details>`:''}
    ${check.alternative?`<div class="pf-openings"><p><b>A</b> ${esc(s.shots[0]?.voiceover)}</p><p><b>B</b> ${esc(check.alternative)}</p></div>`:''}

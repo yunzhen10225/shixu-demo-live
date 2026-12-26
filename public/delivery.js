@@ -1,6 +1,7 @@
 import {assessScript,requirementsFor} from './delivery-check.js';
 
-export function specs(item){
+export function specs(item,draft){
+  if(draft?.requirements)return draft.requirements;
   return {...requirementsFor(item.brief||''),...item.creative_requirements};
 }
 export function describeSpecs(r){
@@ -47,7 +48,7 @@ export function evidenceQuestions(brief,script){
   return notes;
 }
 export function draftCheck(item,draft){
-  const r=draft.requirements||specs(item);
+  const r=specs(item,draft);
   const check=assessScript(draft.structured,r,draft.plan);
   const evidence=evidenceQuestions(item.brief,draft.structured);
   return {ok:check.ok,seconds:check.seconds,alternative:check.alternative,errors:check.errors,warnings:[...evidence,...check.warnings],evidence};

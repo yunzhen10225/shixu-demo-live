@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {parseProductRequest} from '../public/product-brief.js';
-import {describeSpecs,noteKinds} from '../public/delivery.js';
+import {describeSpecs,noteKinds,specs} from '../public/delivery.js';
 import {productLink} from './product-workflow.mjs';
 import {intent,parseBrief,tasks} from '../public/brief.js';
 
@@ -15,7 +15,7 @@ const linkTo=item=>({tag:'markdown',content:'[打开云端工作台 · 查看全
 function guidance(item){
   const draft=item.drafts.at(-1),check=draft?.check,next=item.next;
   const lines=[];
-  if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(draft.requirements||item.creative_requirements)+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
+  if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(specs(item,draft))+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
   if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
   if(draft?.changes?.length)lines.push('本次变化 · '+draft.changes.join('，').slice(0,250));
   const note=item.notes?.at(-1);
