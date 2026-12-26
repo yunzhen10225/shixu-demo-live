@@ -154,16 +154,16 @@ export function customerDirections(plan,signals){
  return selected;
 }
 
-export function signalLines(draft,detail=false){
+export function signalLines(draft,detail=false,sourceLabel=url=>url){
  const {signals,motive,overlap}=draft||{};
  if(!signals)return [];
  const source=motive?.basis,lines=[];
  if(source){
    const label=source.scope==='同类'?'同类反馈，仅作选题参考':source.scope==='本品提交'?'本品自报，待核实':'归属待核，仅作参考';
    lines.push(label+' · “'+source.quote.slice(0,128)+'”');
-   if(detail)lines.push(source.channel+' · '+source.source);
+   if(detail)lines.push(source.channel+' · '+sourceLabel(source.source));
  }else lines.push('这条动机来自商品资料或调研推断，尚无直接反馈支持。');
- if(detail)for(const row of signals.quotes.filter(r=>r!==source).slice(0,4))lines.push(row.scope+' · '+row.quote.slice(0,116)+'\n'+row.source);
+ if(detail)for(const row of signals.quotes.filter(r=>r.source!==source?.source||r.quote!==source?.quote).slice(0,4))lines.push(row.scope+' · '+row.quote.slice(0,116)+'\n'+sourceLabel(row.source));
  if(signals.events.length){
    const row=signals.events[0];
    lines.push(row.origin+' · '+eventSummary(row));

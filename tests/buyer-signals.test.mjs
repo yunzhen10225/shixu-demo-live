@@ -76,3 +76,18 @@ test('相同品类根据顾虑选择不同的备选切入，不能都写成损�
  const work=stagePayload(product(quote),'script','',undefined,false,[other]).work;
  assert.ok(work.script_plan.history.avoid.includes('Avoid…'));
 });
+
+test('云端回读后飞书和工作台只展示一次已选评价，其他原文照常显示',()=>{
+ const signals=readSignals(product(quote+'\n同类评论：I have a small trunk｜https://shop.example.com/post/5'));
+ const basis=signals.quotes.find(x=>x.quote.includes('tote'));
+ const draft=JSON.parse(JSON.stringify({signals,motive:{basis}}));
+ const card=signalLines(draft,true).join(' ');
+ assert.equal(card.split('tote saves').length,2);
+ assert.equal(card.split(basis.source).length,2);
+ assert.match(card,/small trunk/);
+ const links=[];
+ const panel=signalLines(draft,true,url=>'原文 '+links.push(url)).join(' ');
+ assert.equal(links.length,2);
+ assert.equal(links[0],basis.source);
+ assert.doesNotMatch(panel,/https:/);
+});

@@ -190,13 +190,17 @@ function buyerPanel(draft){
  const s=draft.signals;
  if(!s)return '';
  const flavor=signalSummary(s);
- const lines=signalLines(draft,true);
- const sources=s.quotes.filter(q=>q.source.startsWith('https://'));
+ const sources=[];
+ const lines=signalLines(draft,true,url=>{
+   if(!/^https?:\/\//.test(url))return url;
+   if(!sources.includes(url))sources.push(url);
+   return '原文 '+(sources.indexOf(url)+1);
+ });
  const repeat=draft.overlap;
  const finding=repeat?.sequence?'多句沿用同一旧稿':repeat?.exact?'跨商品重复 '+repeat.exact+' 句':'';
  return `<details data-buyer-panel><summary>买家依据${flavor?' · '+esc(flavor):''}${finding?' · '+esc(finding):''}</summary>
     ${lines.map(line=>`<p>${esc(line)}</p>`).join('')}
-    ${sources.slice(0,5).map((q,i)=>`<a target="_blank" rel="noopener noreferrer" href="${esc(q.source)}">查看原文 ${i+1} ↗</a>`).join('　')}
+    ${sources.map((url,i)=>`<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">查看原文 ${i+1} ↗</a>`).join('　')}
     ${!s.quotes.length?'<p>提交新品时可另起一行写「本品评论：原话｜原帖链接」。其他店铺的评价请用「同类评论」。</p>':''}
  </details>`;
 }
