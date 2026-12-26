@@ -75,7 +75,7 @@ export class Workspace extends DurableObject {
      if(op==='wake'){await this.wake();return respond({ready:this.socket.state==='connected'})}
      if(op==='health'&&method==='GET'){
        if(this.socket.state!=='connected')await this.wake();
-       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v7':'unconfigured'});
+       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v8':'unconfigured'});
      }
      const token=request.headers.get('X-Shixu-Session')||'';
      if(op==='pair'&&method==='POST'){
@@ -85,7 +85,7 @@ export class Workspace extends DurableObject {
        return login?respond(login):respond({error:'登录请求过多，请稍后重试。'},429);
      }
      const signed=this.sessions.allowed(token);
-     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v7'});
+     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v8'});
      if(!signed)return respond({error:'请通过飞书私聊验证身份。'},401);
      if(op==='logout'&&method==='POST'){this.sessions.logout(token);return respond({ok:true})}
      if(op==='stage'&&method==='POST'){
@@ -111,11 +111,15 @@ export class Workspace extends DurableObject {
      if(input?.confirmed!==true)return respond({error:'请先确认本次任务。'},400);
      const args={via:'workbench',requestId:input.requestId};
      try{
+       if(id&&['fact','undoFact','cost'].includes(input.action)){
+         const saved=this.products.record({...args,id,version:input.version,recordId:input.recordId,action:input.action,value:input.value,target:input.target});
+         return respond(saved);
+       }
        if(id&&input.action==='note'){
          const saved=this.products.note({...args,id,version:input.version,kind:input.kind,reason:input.reason,sourceId:input.sourceId});
          return respond(saved);
        }
-       const job=id?this.products.revise({...args,id,version:input.version,change:input.change,repair:input.action==='repair'}):
+       const job=id?this.products.revise({...args,id,version:input.version,change:input.change,repair:input.action==='repair',rotate:input.action==='rotate'}):
          this.products.begin({...args,text:input.text});
        this.ctx.waitUntil(job.done);
        return respond(job.item,202);

@@ -93,3 +93,16 @@
 .pf .pf-next [role=alert]:empty{display:none}
 .pf .pf-row span:first-child,.pf .pf-line>*{min-width:0;overflow-wrap:anywhere}
 .pf .pf-decide .pf-line{flex-wrap:wrap}
+
+.pf .pf-tabs{flex-wrap:wrap;gap:6px clamp(12px,1.45vw,23px)}
+.pf .pf-entry{margin:18px 0;padding:16px;border-radius:12px;border:1px solid var(--line)}
+.pf .pf-entry label{display:grid;gap:5px;font-size:13px;min-width:0;margin:10px 0}
+.pf .pf-entry :is(input,select){min-width:0;max-width:100%;font:inherit;padding:9px 11px;border-radius:7px;color:var(--pf-text);background:var(--panel,var(--bg,#fff));border:1px solid var(--line)}
+.pf .pf-entry input{width:100%}
+.pf .pf-entry :is(button,small){margin-top:8px}
+.pf .pf-entry h4{margin:0}
+.pf .pf-cost-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,142px),1fr));gap:0 14px;margin:8px 0}
+.pf .pf-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;margin:12px 0}
+.pf .pf-entry [role=alert],.pf-tools [role=alert]{font-size:13px;color:var(--pf-warn,#ad5a31)}
+.pf .pf-source{margin:15px 0 12px;border-left:3px solid var(--line);padding-left:14px}
+.pf .pf-source p{color:var(--pf-dim);font-size:13px}

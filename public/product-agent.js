@@ -1,10 +1,13 @@
+import {cleanFact,costLine,formatSummary,lastRecord,sourceKinds,costLabels} from './product-record.js';
+import {costSummary,normalizeCosts} from './production-cost.js';
+import {factReview,sourceLinks} from './product-facts.js';
 import {describeSpecs,noteKinds,specs,draftCheck} from './delivery.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const minute=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
 const origin=i=>i.via==='feishu'?'飞书私聊':'工作台';
 const phase=i=>i.stale?'已存档':i.next?.kind==='repair'?'脚本待修正':({needs:'正在调研',script:'正在写稿',error:'需处理',done:'脚本已生成'})[i.phase];
-const labels={needs:'买家调研',script:'分镜脚本',trace:'过程与归因'};
+const labels={needs:'买家调研',script:'分镜脚本',facts:'商品证据',cost:'制作成本',trace:'过程与归因'};
 const entry='?view=assistant';
 export const projectUrl=id=>entry+'&product='+encodeURIComponent(id);
 const bot='https://applink.feishu.cn/client/bot/open?appId=cli_aa607fe9ce385cb1';
@@ -139,7 +142,7 @@ function nextStep(item,viewing,index){
  const n=item.next;
  if(!n||item.stale)return '';
  const viewingOld=viewing==='script'&&index>=0&&index<item.drafts.length-1;
- const action= n.kind==='repair'?'修正问题 · 1 次生成':n.kind==='business'?'去经营实验':n.kind==='evidence'?'查看调研依据':n.kind==='review'?'查看分镜':'';
+ const action= n.kind==='repair'?'修正问题 · 1 次生成':n.kind==='business'?'去经营实验':n.kind==='evidence'?(item.drafts.at(-1)?.check?.flags?.length?'核对商品证据':'查看调研依据'):n.kind==='review'?'查看分镜':'';
  return `<section class="pf-next ${n.kind==='repair'?'pf-attention':''}"><small>下一步${viewingOld?' · 针对最新一版':''}</small><h3>${esc(n.label)}</h3>
  <p>${esc(n.detail)}</p>
  ${action&&!(n.kind==='review'&&viewing==='script'&&!viewingOld)&&!(n.kind==='evidence'&&viewing==='needs')?
@@ -147,6 +150,40 @@ function nextStep(item,viewing,index){
  <p role="alert"></p></section>`;
 }
 
+function factsPane(item){
+ const draft=item.drafts.at(-1);
+ const {sources,flags}=factReview(item,draft?.structured);
+ const note=item.factNotes?.at(-1);
+ return `<div class="pf-line"><h3>商品证据</h3><small>${draft?'核对第 '+item.drafts.length+' 版':'等待脚本'}</small></div>
+ ${flags.map(f=>`<div class="pf-assess pf-attention"><b>${f.level==='block'?'需修正':'待确认'}</b>　${esc(f.message)}<small>${esc(f.source)}　${esc(f.quote)}</small></div>`).join('')}
+ ${!flags.length?'<p class="pf-note">未发现已知冲突。适配和实际效果仍需核对同款样品。</p>':''}
+ ${item.phase==='done'&&!item.stale?`<form data-record="fact" class="pf-entry">
+ <div class="pf-line"><h4>补充证据</h4><select aria-label="证据类型" name="kind">${Object.entries(sourceKinds).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></div>
+ <label>具体说法<input name="claim" required maxlength="240" placeholder="规格、适用范围或需要停用的原话"></label>
+ <label>依据<input name="source" required maxlength="200" placeholder="如包装清单第 2 页、样车编号和测量日期"></label>
+ <div class="pf-line"><button type="submit" class="btn small">保存并核对脚本</button><small>仅本商品，不自动改稿</small></div>
+ ${note?`<p>上条补证 · ${esc(note.claim)}</p><button type="button" class="small-link" data-undo>撤回上条补证</button>`:''}
+ <p role="alert"></p></form>`:''}
+ ${draft?`<details><summary>逐句对照来源</summary><small>按相同的连续字词定位原文。相同用词不能证明结论正确。</small>
+ ${sourceLinks(sources,draft.structured).map(s=>`<div class="pf-source"><b>${esc(s.at)}</b>　${esc(s.line)}
+ ${s.match?`<small>${esc(s.match.label)} · 共同用词 “${esc(s.match.match)}”</small><p>${esc(s.match.text)}</p>`:'<small>未定位到相同字词，请核对原文或补充依据。</small>'}</div>`).join('')}</details>`:''}
+ <h4>来源原文</h4>${sources.map(s=>`<div class="pf-source"><b>${esc(s.label)}</b><p>${esc(s.text)}</p></div>`).join('')}
+ <small>实测由提交人登记。调研引文仅作线索，资料以当前作品收到的内容为准。</small>`;
+}
+function costsPane(item,selected){
+ const c=item.cost||costSummary(item),v=selected||item.drafts.length;
+ const current=c.entries.find(e=>e.version===v)||{};
+ return `<h3>制作成本</h3><div class="pf-assess"><b>${esc(formatSummary(c))}</b>
+ <small>共 ${c.versions} 版 · 最新 ${c.shots??'—'} 镜 · ${c.calls} 次模型调用 · ${c.tokens??'用量待补'}${c.tokens!=null?' Token':''}</small>
+ ${c.missing.length?`<p>${esc(c.missing.join('。'))}</p>`:''}</div>
+ <small>所有版本的人工与支出合计，除以验收通过的成片总数。废稿也计成本，同一成片只记一次。</small>
+ ${!v||item.phase!=='done'||item.stale?'':`<form data-record="cost" class="pf-entry">
+ <div class="pf-line"><h4>本版累计</h4><select name="target" aria-label="成本对应版本">${item.drafts.map((d,i)=>`<option value="${i+1}" ${i+1===v?'selected':''}>第 ${i+1} 版</option>`).join('')}</select></div>
+ <div class="pf-cost-grid">${Object.entries(costLabels).map(([k,label])=>`<label>${k==='units'?'合格成片（条）':k==='fees'?'非人工支出（元）':k==='rate'?'平均时薪（元）':label+'（分）'}<input type="number" name="${k}" min="0" step="${k==='units'?'1':'any'}" value="${current[k]??''}" placeholder="待补"></label>`).join('')}</div>
+ <small>返工单列，其他工时不重复计入。模型、素材等按账单折合人民币，每笔只记一次。空白保留原值，实际为零请填 0。</small>
+ <button class="btn small" type="submit">保存本版成本</button><p role="alert"></p></form>`}
+ ${c.entries.map(r=>`<p>第 ${r.version} 版 · ${esc(costLine(r))}</p>`).join('')}`;
+}
 function script(item,index){
  const draft=item.drafts[index];
  if(!draft)return '<p class="pf-empty">分镜脚本会在调研后生成。</p>';
@@ -157,6 +194,13 @@ function script(item,index){
    <button type="button" class="small-link" data-pf-copy>${check.ok?'复制脚本':'复制待改稿'}</button></div></div>
    <small>任务要求 · ${esc(describeSpecs(specs(item,draft)))}</small>
    ${issues(check)}
+   ${draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:''}
+   <div class="pf-tools">
+     <button type="button" class="small-link" data-detail="facts">核对依据</button>
+     <button type="button" class="small-link" data-detail="cost">${s.shots.length} 镜 · 制作成本</button>
+     ${item.phase==='done'&&!item.stale&&!item.locked&&index===item.drafts.length-1?'<button type="button" class="small-link" data-rotate>换个角度 · 生成 1 次</button>':''}
+     <span role="alert"></span>
+   </div>
    ${draft.change?`<details><summary>第 ${index+1} 版改了什么</summary><p>${esc(draft.changes?.join('、')||'未发现时间、画面或口播变化')}</p><pre>${esc(draft.change)}</pre></details>`:''}
    ${check.alternative?`<div class="pf-openings"><p><b>A</b> ${esc(s.shots[0]?.voiceover)}</p><p><b>B</b> ${esc(check.alternative)}</p></div>`:''}
    <div class="pf-shots">${s.shots.map(x=>`<article><time>${esc(x.time_range)}</time><div><b>${esc(x.voiceover||'无口播')}</b><p>${esc(x.visual)}</p>${x.sfx?`<small>声音　${esc(x.sfx)}</small>`:''}</div></article>`).join('')}</div>
@@ -183,7 +227,13 @@ export function mountProduct(root){
  if(!root||root.dataset.started)return;
  root.dataset.started='1';
  const id=root.dataset.productView;
- let timer,loading=false,item,tab='',index=-1,updating=false;
+ let timer,loading=false,item,tab='',index=-1,updating=false,costVersion=0,notice='';
+ const dirty=()=>root.querySelector('[data-record][data-edited]');
+ const protect=()=>{
+   if(!dirty())return false;
+   dirty().querySelector('[role=alert]').textContent='请先保存当前填写的内容，或取消填写。';
+   return true;
+ };
  const fail=e=>{root.innerHTML=unavailable(e.message,id);root.removeAttribute('aria-busy')};
  function draw(){
    const written=root.querySelector('.pf-change textarea')?.value;
@@ -206,7 +256,8 @@ export function mountProduct(root){
      <div class="pf-grid">
        <section class="pf-sheet"><div class="pf-tabs" role="group" aria-label="作品内容">
        ${Object.entries(labels).map(([k,label])=>`<button type="button" data-pane="${k}" aria-pressed="${viewing===k}">${label}</button>`).join('')}</div>
-       ${viewing==='needs'?research(item):viewing==='script'?script(item,index<0?version-1:index):trace(item)}
+       ${notice?`<p class="pf-note" role="status">${esc(notice)}</p>`:''}
+        ${viewing==='needs'?research(item):viewing==='script'?script(item,index<0?version-1:index):viewing==='facts'?factsPane(item):viewing==='cost'?costsPane(item,costVersion):trace(item)}
        </section>
        <aside class="pf-sheet">
         ${nextStep(item,viewing,index)}
@@ -223,7 +274,13 @@ export function mountProduct(root){
         <details><summary>原始需求</summary><pre>${esc(item.brief)}</pre></details>
        </aside>
      </div>`;
-   root.querySelectorAll('[data-pane]').forEach(b=>b.onclick=()=>{tab=b.dataset.pane;draw()});
+   notice='';
+   root.querySelectorAll('[data-pane],[data-detail]').forEach(b=>b.onclick=()=>{
+     if(updating||protect())return;
+     tab=b.dataset.pane||b.dataset.detail;
+     if(tab==='cost')costVersion=index>=0?index+1:version;
+     draw()
+   });
    const selector=root.querySelector('[data-version]');
    if(selector)selector.onchange=()=>{index=Number(selector.value);draw()};
    const button=root.querySelector('[data-pf-copy]');
@@ -232,7 +289,8 @@ export function mountProduct(root){
      const checked=d.check||draftCheck(item,d);
      const rows=d.structured.shots.map(s=>[s.time_range,s.visual,s.voiceover].join('\n'));
      if(checked.alternative)rows.unshift('备选 B · 仅替换首句\n'+checked.alternative);
-     if(!checked.ok)rows.unshift('待修正 · '+checked.errors.join('；'));
+     if(checked.warnings.length)rows.unshift('待核对 · '+checked.warnings.join('；'));
+      if(!checked.ok)rows.unshift('待修正 · '+checked.errors.join('；'));
      try{await navigator.clipboard.writeText(rows.join('\n\n'));button.textContent='已复制'}
      catch{button.textContent='请选中脚本复制'}
    };
@@ -248,13 +306,50 @@ export function mountProduct(root){
      try{
        const requestId=crypto.randomUUID();
        item=await productRequest(id,{confirmed:true,requestId,version,action,...fields});
-       if(action==='note'){note.reset();tab='trace'}
+       if(['cost','fact','undoFact'].includes(action)){
+          notice=action==='cost'?'本版累计数已保存。':action==='fact'?'已保存，所有版本都已重新核对。':'已撤回，原记录保留在过程与归因。';
+        }else if(action==='note'){note.reset();tab='trace'}
        else{tab='';index=-1;if(form)form.reset()}
        draw();
      }catch(e){target.textContent=e.message;controls.forEach(b=>b.disabled=false)}
      finally{updating=false;watch()}
    };
+   const edit=root.querySelector('[data-record]');
+   if(edit){
+     const alert=edit.querySelector('[role=alert]');
+     const cancel=document.createElement('button');
+     cancel.type='button';cancel.textContent='取消填写';cancel.className='small-link';cancel.hidden=true;
+     cancel.onclick=()=>draw();edit.append(cancel);
+     edit.oninput=e=>{
+       if(e.target.name==='target')return;
+       edit.dataset.edited='1';cancel.hidden=false;
+     };
+     const which=edit.querySelector('[name=target]');
+     if(which)which.onchange=()=>{
+       if(protect()){which.value=String(costVersion||version);return}
+       costVersion=Number(which.value);draw();
+     };
+     const undo=edit.querySelector('[data-undo]');
+     if(undo)undo.onclick=()=>{if(!protect())return send(edit,'undoFact',{recordId:lastRecord(item)})};
+     edit.onsubmit=e=>{
+       e.preventDefault();
+       const action=edit.dataset.record;
+       try{
+         const {target,...input}=Object.fromEntries(new FormData(edit));
+         const value=action==='fact'?cleanFact(input):normalizeCosts(input);
+         return send(edit,action,{recordId:lastRecord(item),target:target?Number(target):undefined,value});
+       }catch(e){alert.textContent=e.message}
+     };
+   }
+   const rotate=root.querySelector('[data-rotate]');
+   if(rotate)rotate.onclick=()=>{
+     if(form?.elements.change?.value.trim()||note?.elements.reason.value.trim()){
+       rotate.parentNode.querySelector('[role=alert]').textContent='请先保存判断或提交改稿。';return;
+     }
+     return send(rotate.parentNode,'rotate');
+   };
    if(next)next.onclick=()=>{
+     if(protect())return;
      if(viewing==='script'&&index>=0&&index<version-1){index=-1;draw();return}
      if(next.dataset.next==='business'){location.href='?view=business&cloud='+encodeURIComponent(id);return}
      if(next.dataset.next==='repair'){
@@ -263,12 +358,12 @@ export function mountProduct(root){
        }
        return send(next.parentNode,'repair');
      }
-     tab=next.dataset.next==='review'?'script':'needs';index=-1;draw();
+     tab=next.dataset.next==='review'?'script':result?.check?.flags?.length?'facts':'needs';index=-1;draw();
    };
    if(note){
      if(memo)note.elements.reason.value=memo;
      if(kind)note.elements.kind.value=kind;
-     const save=(key,reason)=>send(note,'note',{kind:key,reason,sourceId:item.notes?.at(-1)?.id||''});
+     const save=(key,reason)=>!protect()&&send(note,'note',{kind:key,reason,sourceId:item.notes?.at(-1)?.id||''});
      note.onsubmit=e=>{
        e.preventDefault();const why=note.elements.reason.value.trim();
        if(!why){note.querySelector('[role=alert]').textContent='请填写判断原因。';return}
@@ -287,7 +382,7 @@ export function mountProduct(root){
    if(form?.elements.change&&written)form.elements.change.value=written;
    if(form)form.onsubmit=async e=>{
      e.preventDefault();
-     if(updating)return;
+     if(updating||protect())return;
      const change=form.elements.change?.value.trim()||'';
      if(!item.error&&!change)return;
      if(note?.elements.reason.value.trim()){form.querySelector('[role=alert]').textContent='请先保存这一版的判断。';return}
@@ -306,7 +401,7 @@ export function mountProduct(root){
    const busy=['needs','script'].includes(item.phase);
    timer=setTimeout(()=>{
      if(!root.isConnected)return;
-     if(document.hidden||updating||root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)watch();
+     if(document.hidden||updating||dirty()||root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)watch();
      else void update();
    },busy?3000:12000);
  }
@@ -315,7 +410,7 @@ export function mountProduct(root){
    loading=true;
    try{
      const next=await productRequest(id);
-     if(!root.isConnected||updating)return;
+     if(!root.isConnected||updating||dirty())return;
      if(next.updated_at!==item?.updated_at||next.stale!==item?.stale||next.businessAt!==item?.businessAt||JSON.stringify(next.suggestions)!==JSON.stringify(item?.suggestions)){
        if(root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)return;
        if(item&&next.drafts.length!==item.drafts.length)index=-1;

@@ -1,5 +1,8 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {advice,draftCheck,diffDraft,specs,writingGuide,noteKinds} from '../public/delivery.js';
+import {planAngle} from '../public/creative-angle.js';
+import {saveRecord,lastRecord} from '../public/product-record.js';
+import {costSummary} from '../public/production-cost.js';
 import {parseProductRequest} from '../public/product-brief.js';
 
 const iso=()=>new Date().toISOString();
@@ -11,7 +14,7 @@ const labels={needs:'调研',script:'脚本'};
 const prompt=kind=>kind==='needs'?
  '优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。':
  '本轮只写供验证的探索稿。采用上一步调研中的一个买家问题，直接用可观察的使用动作呈现。没有实拍的地方标为拍摄计划，不编造体验、销量、价格、认证或性能。给出逐镜时间、动作、口播及备选第一句。';
-export function stagePayload(item,kind,change=''){
+export function stagePayload(item,kind,change='',angle,locked=false){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
   const source=brief.replace(/([^\n])(商品页|买家评论|用户反馈|商品链接|资料来源)[：:]/g,'$1\n$2：').split('\n').filter(line=>/https?:\/\//.test(line)).join('\n');
@@ -21,7 +24,7 @@ export function stagePayload(item,kind,change=''){
   if(kind==='script'){
     if(!prior?.id||prior.workId!==id||!prior.structured)throw Error('缺少本作品的调研，不能写脚本。');
     work.creative_requirements=specs(item);
-    work.brief+='\n'+writingGuide(item);
+    work.brief+='\n'+writingGuide(item,angle,locked);
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
@@ -74,6 +77,10 @@ export function createProductFlow(ops,{stage,businessContext}){
     const ctx=value.stale?null:businessContext?.(item.id);
     value.drafts=item.drafts.map((d,i)=>!full&&i!==item.drafts.length-1?d:
       {...d,check:draftCheck(item,d),changes:diffDraft(item.drafts[i-1]?.structured,d.structured)});
+    if(full){
+      value.cost=costSummary(item);
+      value.locked=!!ctx?.opening;
+    }
     value.businessAt=ctx?.updated;
     value.next=advice(value,ctx);
     if(full){
@@ -113,6 +120,23 @@ export function createProductFlow(ops,{stage,businessContext}){
     return get(id);
   }
 
+  function record(input){
+    const {id,via,version,requestId,recordId,actor}=input;
+    const item=read(id);
+    if(!item||!current(item)||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请打开当前作品。');
+    if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return get(id);
+    if(active.has(id)||!version||item.phase!=='done'||version!==item.drafts.length||recordId!==lastRecord(item))
+      throw Error('版本或记录已变化，请重新查看新品。');
+    const meta={id:randomUUID(),via,at:iso()};
+    const saved=saveRecord(item,input,meta);
+    item.recordId=meta.id;
+    const draft=item.drafts[saved.version-1];
+    log(item,sourceName(via),saved.label,'第 '+saved.version+' 版 · '+saved.detail,
+      {msg:requestId,actorKey:actor?hash(actor):undefined,resultId:draft.id,basis:[item.research.id],recordId:meta.id});
+    const next=get(id).next;
+    ops.save('work',{...ops.work(id),status:next.kind==='repair'?'waiting_user':'ready',next:next.label+'。'+next.detail});
+    return get(id);
+  }
   function begin({text,via,requestId,thread,actor},notify){
     const parsed=typeof text==='string'&&text.length<=1800&&parseProductRequest(text);
     if(!parsed||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请提供新品名称、市场和任务要求。');
@@ -126,18 +150,22 @@ export function createProductFlow(ops,{stage,businessContext}){
     log(item,sourceName(via),'提交新品',parsed.brief,{msg:requestId,actorKey:actor?hash(actor):undefined});
     return launch(item,notify);
   }
-  function revise({id,change='',via,version,requestId,actor,repair=false},notify){
+  function revise({id,change='',via,version,requestId,actor,repair=false,rotate=false},notify){
     const item=read(id);
     if(!item||!current(item))throw Error('作品或调研已更新，请在原作品中核对。');
     if(!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请从原作品继续。');
     if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return {item:get(id),done:active.get(id)||Promise.resolve(get(id)),duplicate:true};
     if(active.has(id)||!['done','error'].includes(item.phase)||item.drafts.length!==version)throw Error('任务状态已变化，请刷新后再操作。');
     change=asText(change);
+    if(rotate){
+      if(item.phase!=='done'||businessContext?.(id)?.opening)throw Error('实验已锁定或脚本未完成，暂不能换角度。');
+      change='换个角度。围绕新的购买问题重新安排首镜动作与正文，保留商品证据边界及原任务的格式要求。';
+    }
     if(repair){
       const draft=item.drafts.at(-1);
       if(item.phase!=='done'||!draft)throw Error('等待当前版本完成。');
       const check=draftCheck(item,draft);
-      if(check.ok)throw Error('此版没有可修正的格式问题。');
+      if(check.ok)throw Error('此版没有可修正的交付问题。');
       change=('仅修正以下检查发现的问题，其余分镜、商品证据与对照条件保持不变。'+check.errors.join('；')).slice(0,1000);
     }
     if(item.phase==='done'&&(!change||change.length>1000))throw Error('请用 1 至 1000 字描述修改要求。');
@@ -168,8 +196,17 @@ export function createProductFlow(ops,{stage,businessContext}){
       for(const kind of item.research?['script']:['needs','script']){
         if(!current(item))throw Error('changed');
         item.phase=kind;
-        const input=stagePayload(item,kind,change);
         const context=businessContext?.(id);
+        const script=kind==='script',rotate=change.startsWith('换个角度。');
+        const locked=!!context?.opening||!!change&&!rotate;
+        let angle;
+        if(script&&!locked){
+          const recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
+            p.creative_requirements?.language===item.creative_requirements?.language&&p.drafts?.length&&current(p))
+            .map(p=>p.drafts.at(-1)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,6);
+          angle=planAngle(item,recent,rotate);
+        }else if(script&&!context?.opening)angle=item.drafts.at(-1)?.angle;
+        const input=stagePayload(item,kind,change,angle,locked);
         if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);
         log(item,'工作台','开始'+labels[kind],kind==='needs'?item.market+' · '+item.platform:
@@ -190,7 +227,7 @@ export function createProductFlow(ops,{stage,businessContext}){
           item.phase='script';
         }else{
           const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
-            requirements:specs(item),plan:context?.opening};
+            requirements:specs(item),plan:context?.opening,angle,factBasis:(item.factNotes||[]).map(n=>n.id)};
           const check=draftCheck(item,draft);
           draft.checked={seconds:check.seconds,errors:check.errors,warnings:check.warnings};
           item.drafts.push(draft);
@@ -229,5 +266,5 @@ export function createProductFlow(ops,{stage,businessContext}){
       log(item,'工作台','运行中断',item.error);
     }
   }
-  return {begin,revise,note,get,list,recover};
+  return {begin,revise,note,record,get,list,recover};
 }
