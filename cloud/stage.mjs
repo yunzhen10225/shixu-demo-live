@@ -21,14 +21,42 @@ export function webSources(raw){
  return [...links.values()];
 }
 
+// A generic json_object can be valid JSON but omit the actual work (e.g. a
+// verdict alone). Ask Workers AI for the fields consumed by the stage engine.
+const str={type:'string'};
+const fields=names=>Object.fromEntries(names.split(' ').map(k=>[k,str]));
+const obj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const list=(items,minItems=0)=>({type:'array',items,minItems});
+const schemas={
+ dialogue:obj({answer:str}),
+ agent:obj({tool:{type:'string',enum:['sales','traffic','timing','opening']},question:str,test:str}),
+ needs:obj({
+   stage0_verdict:obj(fields('decision competitor_stage dividend_type rationale')),
+   audience:obj({...fields('core_persona l1_trigger avoid_persona'),l2_tiers:obj(fields('high_intent hesitant latent')),
+     l3_objections:list(str),readiness_3q:obj(fields('who why_now how_prove'))}),
+   pains:list(obj(fields('tag evidence_level source_platform quote_original summary_zh source_url')),1),
+   real_scenes:list(obj(fields('scene_name usage_context visual_details scene_prompt_en visual_search_query')),1),
+   counterexamples:list(str),sab:obj(fields('situation product_action user_benefit boundary')),missing_materials:list(str)
+ }),
+ script:obj({
+   ...fields('hook_line hook_line_zh hook_reason cta_line cta_line_zh cta_reason language'),
+   duration_seconds:{type:'number'},sab:obj(fields('situation product_action user_benefit')),
+   shots:list(obj(fields('id sab_layer time_range shot_size camera_move pacing_cue visual voiceover voiceover_zh objection visible_result sfx')),1),
+   hook_ab_variants:list(obj(fields('label hook_line hook_line_zh mechanism target_shift recommend_tier reason')),1),
+   cta_ab_variants:list(obj(fields('label cta_line cta_line_zh mechanism target_shift recommend_tier reason'))),
+   constraints:list(str)
+ })
+};
+
 async function alternateText(ai,messages,receipt,work){
  if(!ai?.run)throw Object.assign(Error('backup'),{status:503});
  const format=work.module==='needs'?
    '务必将 pains 和 real_scenes 直接放在顶层。每条痛点要有 tag 和 summary_zh，每条场景要有 scene_name。只引用用户提供的原文，网页和品类评论都不能证明同款表现。':
    work.module==='script'?'顶层 shots 每条必须有 time_range、visual、voiceover。动作和拍摄计划用中文，口播为指定语言。首句与正文须衔接。若附有已锁定的 A/B 文案，分别原样放在 hook_ab_variants 的 hook_line 中，第一镜用 A。其余内容共用。':'';
  const input={messages:[messages[0],{role:'user',content:messages[1].content+'\n'+format+
-   '只输出约定的一个 JSON 对象，使用双引号，勿加 Markdown。内容简明完整。'}],
-   temperature:0.25,max_tokens:5000,response_format:{type:'json_object'}};
+   '只输出约定的一个 JSON 对象，使用双引号，勿加 Markdown。内容简明完整。未知写待核实，不虚构引文和链接。无原文可引用时 quote_original 与 source_url 均为空。'}],
+   temperature:0.25,max_tokens:5000,response_format:schemas[work.module]?
+     {type:'json_schema',json_schema:schemas[work.module]}:{type:'json_object'}};
  let out;
  try{out=await ai.run(alternate,input)}
  catch(e){
@@ -36,6 +64,7 @@ async function alternateText(ai,messages,receipt,work){
    throw Object.assign(Error('inference'),{status:503});
  }
  const value=out?.response??out?.choices?.[0]?.message?.content??out;
+ if(value&&typeof value==='object')receipt.fields=Object.keys(value).filter(k=>/^[a-z_]{1,32}$/.test(k)).slice(0,20);
  const content=typeof value==='string'?value:JSON.stringify(value);
  return {usage:out?.usage,choices:[{message:{content},finish_reason:out?.finish_reason}]};
 }

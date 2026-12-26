@@ -18,6 +18,13 @@ test('检索失败保留随附的资料，模型明确限额才用备用模型�
   const alternate='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
   const AI={run:async(model,body)=>{
     calls.push(model);
+    assert.equal(body.response_format.type,'json_schema');
+    const schema=body.response_format.json_schema;
+    for(const key of ['pains','real_scenes']){
+      assert.ok(schema.required.includes(key));
+      assert.equal(schema.properties[key].minItems,1);
+    }
+    assert.ok(schema.properties.pains.items.required.includes('source_url'));
     assert.match(body.messages[1].content,/实物样品/);
     assert.doesNotMatch(JSON.stringify(body),/private/);
     return {usage:{total_tokens:99},response:{pains:[{tag:'搬运'}],real_scenes:[{scene_name:'上下楼'}]}};
@@ -48,4 +55,20 @@ test('未登录、跨站和自带密钥的请求都不能使用个人云端模�
   const res={setHeader(){},status(c){this.code=c;return this},json(v){return v}};
   await cloudApi(transport)({headers:{'x-shixu':'1'},query:{op:'business',id:'work-123456'},method:'GET'},res);
   assert.equal(res.code,401);assert.equal(n,1);
+});
+
+test('备用推理要求完整分镜，缺失字段时不推进任务',async()=>{
+  const item={id:'work-shot-unit',...parseProductRequest('新品：收纳箱，调研后写 15 秒英文脚本。')};
+  item.research={id:'r1',workId:item.id,revision:1,structured:{pains:[{tag:'搬动'}],real_scenes:[{scene_name:'搬家'}]}};
+  const AI={run:async(model,body)=>{
+    const schema=body.response_format.json_schema;
+    assert.ok(schema.required.includes('shots'));
+    assert.ok(schema.required.includes('hook_ab_variants'));
+    const shots=schema.properties.shots;
+    assert.equal(shots.minItems,1);
+    for(const key of ['time_range','visual','voiceover'])assert.ok(shots.items.required.includes(key));
+    return {response:{hook_line:'Only a hook'}};
+  }};
+  await assert.rejects(runStage(stagePayload(item,'script'),{SANDBASE_API_KEY:'private',AI},undefined,{reserve:true}),
+    e=>e.receipt?.status==='error'&&e.receipt.fields?.includes('hook_line')&&/未收到完整分镜/.test(e.reason));
 });
