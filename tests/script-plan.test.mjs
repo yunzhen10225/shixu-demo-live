@@ -122,3 +122,28 @@ test('第二镜按顾虑做决定，限定保留原词，不能把缺少一个�
   placeCaption({script_plan:plan},script);
   assert.equal(shot.visible_result,'机位有遮挡');
 });
+
+test('有开口照片时，底稿先定同一画面上的短首句与取舍，锁定稿及重复情境不套用',async()=>{
+  const {outline}=await import('../public/script-plan.js');
+  const {varyDirection}=await import('../public/purchase-direction.js');
+  const plan={subtitle:[],seller:{identifiers:[],cues:[]}};
+  const m={key:'geometry',question:'检查开口位置',trigger:'标出开口中心',proof:'同方向展示开口',decision:'实测长度'};
+  const beats=outline(plan,m,'en',m),work={script_plan:{...plan,beats}};
+  const input={shots:[{voiceover:'Keep this.',visual:'原图'},{visual:'图'},{visual:'图'}],hook_ab_variants:[{hook_line:'Is this yours?'}]};
+  const s=structuredClone(input);
+  placeCaption(work,s);
+  assert.equal(s.hook_line,s.shots[0].voiceover);
+  assert.equal(s.hook_line_zh,s.shots[0].voiceover_zh);
+  assert.match(s.hook_line,/opening\.$/);
+  assert.match(s.hook_ab_variants[0].hook_line,/opening.+\?$/);
+  for(const line of [s.hook_line,s.hook_ab_variants[0].hook_line])assert.ok(line.split(' ').length<=7);
+  for(const key of ['locked_opening','prior_draft']){
+    const copy=structuredClone(input);
+    placeCaption({...work,[key]:{}},copy);
+    assert.deepEqual(copy.shots[0],input.shots[0]);
+    assert.deepEqual(copy.hook_ab_variants,input.hook_ab_variants);
+  }
+  varyDirection(m,plan,[{workId:'other',motive:{...m}}],'current');
+  assert.equal(outline(plan,m,'en',m)[0].alternative,undefined);
+  assert.equal(outline(plan,m,'es',m),undefined);
+});

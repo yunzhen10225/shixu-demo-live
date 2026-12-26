@@ -14,6 +14,7 @@ export function varyDirection(m,plan,recent,id){
  if(!m)return;
  const history=creativeHistory(recent,id);
  plan.history=history;
+ if(recent.some(r=>r.workId!==id&&r.motive?.key===m.key&&r.motive.question===m.question))m.freshOpening=true;
  if(m.basis){
    const seen=recent.filter(r=>r.workId!==id&&r.motive?.question===m.question);
    if(seen.length){

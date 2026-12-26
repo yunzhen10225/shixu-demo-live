@@ -60,7 +60,7 @@ test('同作品导入不改旧稿，同款可取回，店铺不同不串联，�
 test('孔位、上臂、亮面、地区版本只引用可拍素材，约束在生成前确定',()=>{
  for(const [key,trigger,proof,index,expected] of [
   ['geometry','开口中心','逐个指向开口',1,/openings/],
-  ['position','维修位置','只在买家的位置照片上圈出部件',1,/repair/],
+  ['position','维修位置','只在买家的位置照片上圈出部件',1,/photo/],
   ['finish','亮面区域','未安装样件',2,/keep/],
   ['market','地区','市场限定',2,/region/]
  ]){
