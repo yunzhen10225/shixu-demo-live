@@ -69,6 +69,7 @@ export function directorInput(work){
     已核实商品事实:p.measured?.length?p.measured:'没有实测，仅能展示可见细节和核对动作',
     第二镜必须出现的卖家限定字幕:p.subtitle,
     核对动作:p.disputed?'货箱长度有争议，提醒自行核对长度，不出现读数。':undefined,
+    拍摄底稿: p.beats,
     锁定首句:work.locked_opening,
     仅供修订的上版草稿:work.prior_draft?.shots?work.prior_draft:undefined
   };
@@ -76,6 +77,41 @@ export function directorInput(work){
 export const directingRules=`画面是待拍计划。把商品名当作识别线索，卖家标注仅用于展示资料和提出核对问题。没有实测时，拍静态样品、手指比对和标签，不能编造拆装步骤、内部结构、工具、易用性、性能或适配结论。实测只允许描述记录中的条件和结果，其他细节仍按未实测处理。原件编号只拍不念，不假定样品上印有编号。
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
-export const pairedScript=`只交一份脚本。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
+export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
+有拍摄底稿时，在底稿的动作范围内写具体景别和中文动作，填入台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
+A 从一个具体名词或有画面的疑问开始，B 换个说法问同一件事。开口就点出独特细节，别用 Check / Verify / Count / Make sure 之类的笼统命令句。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
 首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
-{"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"","visual":"","voiceover":"","voiceover_zh":"","objection":"","visible_result":"","sfx":""}],"constraints":[]}`;
+{"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"中文切点","visual":"用中文写出镜头动作、实物状态和资料字幕","voiceover":"","voiceover_zh":"这句口播的中文对照","objection":"中文顾虑","visible_result":"中文可见细节","sfx":""}],"constraints":[]}`;
+
+// These are production decisions, made before requesting any dialogue.
+// A label can establish an omission. It cannot establish a replacement procedure.
+export function outline(plan,angle,language){
+  if(!/^en/.test(language))return;
+  const limits=plan.subtitle;
+  const missing=limits.find(t=>/not included|sold separately|without|不含|不附送|另购/i.test(t));
+  const port=limits.find(t=>/receiver|socket|connector|thread|adapter|接口/i.test(t));
+  const excluded=limits.find(t=>/not for|except|excluding|不适/i.test(t));
+  const only=limits.find(t=>/only|仅适用|仅限/i.test(t));
+  const drive=limits.find(t=>/^(?:4[x×]4|[24]WD|AWD|FWD|RWD)$/i.test(t));
+  const id=plan.seller.identifiers[0];
+  const kind=missing?'packing':port?'port':excluded?'exclude':only?'scope':drive?'drive':angle.key;
+  if(!limits.length&&!['trace','surface','action'].includes(kind))return;
+  const shots={
+    packing:['从最容易误会的那个配件发问','将样件放在商品清单旁，手指划到缺件原文，停住','停在清单对应行，请观众对照自己需要的部件。其他附件、能否沿用旧件均未知'],
+    port:['让买家找自己那一侧的接口','固定样件不动，手指从连接端移到资料中的接口条件，数值只出现于资料字幕，供买家核对，样件尺寸未知，口播只问接口类型','移到买家一侧的接口，建议拍下接口标识对照。保持样件原状'],
+    exclude:['直接点出例外车型或款式，问买家是哪一种','将资料里的排除项与买家款式并排，指向不同之处',plan.disputed?'沿货箱侧沿标出测量起止位置，不给读数，请买家自行核对长度':'退回全景，从实物上指出区分两种款式的可见线索'],
+    scope:['哪一市场的版本容易认错','从样品移向商品资料中的市场或版本限定','请买家找出自己产品或车辆的市场版本，拿来对照'],
+    drive:['从驱动形式提问','镜头掠过静置样件，停在商品资料列出的驱动形式','请车主对照自己车辆的驱动形式，配件保持未安装'],
+    trace:['旧件标识在哪里','把旧件标识与商品资料中的参考编号并列'+(id?'，仅资料侧标注 '+id:''),'定格两边需要逐位核对的位置，请买家拍下旧件编号'],
+    surface:['拉近到一条边缘，让观众猜全貌','保持样件未安装，平移展示局部轮廓与邻近表面','拉远，将两者放在同一光线下，请买家判断外观搭配'],
+    action:['从空间或连接位置提出疑问','手指沿静置样件轮廓移动，停在使用空间旁','保留全景，展示买家需要预留和核对的位置']
+  };
+  const [opening,proof,ending]=shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
+  const literal=kind==='drive'?'Compare your drivetrain with the listing.':limits.length===1&&/^[a-z0-9 "'×.-]+$/i.test(limits[0])&&
+    limits[0].split(/\s+/).length<=8&&!port?'The listing says: '+limits[0].replace(/\.$/,'')+'.':undefined;
+  return [
+    {time_range:'0–3s',opening,visual:'样品局部特写。先露出与首句相关的细节，保持原状。'},
+    {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),voiceover:literal},
+    {time_range:'9–15s',visual:ending}
+  ];
+}

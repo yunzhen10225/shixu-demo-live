@@ -10,10 +10,15 @@ export function describeSpecs(r){
   const time=({max:'最长 ',approx:'约 ',exact:'写满 '})[r.duration_mode]||'最长 ';
   return time+r.max_duration_seconds+' 秒'+(r.opening_pair?' · 只换首句':'');
 }
-export function writingGuide(item,angle=planAngle(item),locked=false){
-  const r=specs(item),n=r.max_duration_seconds;
+export function shotLayout(item,r,locked){
+  const n=r.max_duration_seconds;
   const specified=/指定分镜|分镜表|每镜|按以下|按下列|[一二三四五六七八九十\d]+\s*(?:个)?(?:分镜|镜头|镜)|一镜到底|[3-9]\s*[-–—~至到]\s*\d+/.test(item.brief.split(/资料[:：]/)[0]);
   const compact=n===15&&r.duration_mode==='exact'&&(!r.first_seconds||r.first_seconds===3)&&!locked&&!specified;
+  return {compact,specified};
+}
+export function writingGuide(item,angle=planAngle(item),locked=false){
+  const r=specs(item),n=r.max_duration_seconds;
+  const {compact,specified}=shotLayout(item,r,locked);
   const times=compact?'用 0–3s、3–9s、9–15s 三个连贯镜头。可在同镜内连续做动作，沿用机位与样件。首镜 3 秒，后两镜每镜英文不超过 11 词。重要演示不能删，确有需要可加镜。':
     !locked&&!specified&&(!r.first_seconds||r.first_seconds===3)&&r.duration_mode==='exact'&&n>=6&&n<=30&&n%3===0&&!/指定分镜|每镜|按以下|按下列|共\s*[一二三四五六七八九十\d]+\s*镜/.test(item.brief)?
     '请按 '+Array.from({length:n/3},(_,i)=>i*3+'–'+(i+1)*3+'s').join('、')+' 逐镜写全，每个时间段各占 shots 的一项。':'';

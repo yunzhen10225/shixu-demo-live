@@ -54,3 +54,20 @@ test('改稿保留指定镜头、锁定台词和上版，常规创作仍有多�
   assert.doesNotMatch(systemPrompt,/2–3 个不同备选/);
   assert.match(context({work:{module:'script',title:'普通创作'}}).systemPrompt,/2–3 个不同备选/);
 });
+
+test('先写定资料镜头和缺件原句，不从缺件推断旧件复用，也不让接口尺寸变成实测',()=>{
+  const kit=fixture('商品资料：Charger sold separately.');
+  const [start,proof,end]=stagePayload(kit,'script').work.script_plan.beats;
+  assert.equal(start.time_range,'0–3s');
+  assert.equal(proof.voiceover,'The listing says: Charger sold separately.');
+  assert.match(end.visual,/均未知/);
+  const rack=fixture('商品资料：Folding rack for 2" receiver.');
+  const beats=stagePayload(rack,'script').work.script_plan.beats;
+  assert.match(beats[1].visual,/数值只出现于资料字幕/);
+  assert.match(beats[2].visual,/原状/);
+  for(const item of [{...kit,brief:kit.brief.replace('先调研','固定四个镜头，先调研')},
+    {...kit,factNotes:[{kind:'measured',claim:'已拍摄实物',source:'同款视频'}]}]){
+    assert.equal(stagePayload(item,'script').work.script_plan.beats,undefined);
+  }
+  assert.equal(stagePayload(kit,'script','改稿',undefined,true).work.script_plan.beats,undefined);
+});

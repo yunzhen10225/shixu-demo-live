@@ -1,6 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
-import {advice,draftCheck,diffDraft,specs,writingGuide,noteKinds} from '../public/delivery.js';
-import {scriptPlan} from '../public/script-plan.js';
+import {advice,draftCheck,diffDraft,specs,shotLayout,writingGuide,noteKinds} from '../public/delivery.js';
+import {scriptPlan,outline} from '../public/script-plan.js';
 import {planAngle} from '../public/creative-angle.js';
 import {saveRecord,lastRecord} from '../public/product-record.js';
 import {costSummary} from '../public/production-cost.js';
@@ -25,6 +25,11 @@ export function stagePayload(item,kind,change='',angle,locked=false){
     work.creative_requirements=specs(item);
     const selected=angle||planAngle(item);
     const {plan,task,summary}=scriptPlan(item,selected,locked);
+    const r=work.creative_requirements;
+    if(!plan.measured.length&&r.opening_pair&&shotLayout(item,r,locked).compact){
+      plan.beats=outline(plan,selected,r.language);
+      if(plan.beats)plan.focus=plan.beats[0].opening+'。'+plan.beats[2].visual+'。';
+    }
     work.script_plan=plan;
     work.plan_summary=summary;
     work.brief=task+'\n只写供验证的探索稿，保留真实买家问题与具体核对动作。不得冒充买家，不得编造体验、价格、销量或认证。\n'+writingGuide(item,{...selected,action:plan.focus},locked);
