@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {executeStage} from '../lib/engine.mjs';
 
 const model='google/gemini-3.5-flash-lite';
-const alternate='deepseek/deepseek-v4.1-flash:free';
+const alternate='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const clean=(s,n)=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):'';
 const id=x=>typeof x==='string'&&/^[\w.-]{6,125}$/.test(x)?x:undefined;
 
@@ -21,35 +21,23 @@ export function webSources(raw){
  return [...links.values()];
 }
 
-// The free endpoint is a SandBase tool. Read its result without replaying a submitted run.
-async function alternateText(request,key,messages,receipt){
- const body={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'sandbase_run',arguments:{
-   name:'sandbase_deepseek_deepseek_v4_1_flash_free',
-   arguments:{messages,max_tokens:6500,temperature:0.35,response_format:{type:'json_object'}}
- }}};
- const r=await request('https://api.sandbase.ai/v1/mcp',{
-   method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
-   body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(155000)
- });
- receipt.transport='mcp';receipt.http=r.status;
- if(!r.ok)throw Object.assign(Error('upstream'),{status:r.status});
- const raw=await r.text();
- const data=JSON.parse(raw.startsWith('event:')||raw.startsWith('data:')?
-   raw.split(/\r?\n/).find(line=>line.startsWith('data:'))?.slice(5):raw);
- const result=data.result;
- const text=result?.content?.find(x=>x.type==='text')?.text;
- let value=result?.structuredContent;
- if(!value&&text){try{value=JSON.parse(text)}catch{value={output:text}}}
- if(!result||result.isError||value?.error||value?.status==='failed'){
-   const code=String(value?.error?.code||data.error?.code||'');
-   receipt.providerCode=/^[\w.-]{1,55}$/.test(code)?code:undefined;
-   throw Object.assign(Error('model'),{status:/balance|fund|credit/i.test(code)?402:502});
+async function alternateText(ai,messages,receipt,work){
+ if(!ai?.run)throw Object.assign(Error('backup'),{status:503});
+ const format=work.module==='needs'?
+   '务必将 pains 和 real_scenes 直接放在顶层。每条痛点要有 tag 和 summary_zh，每条场景要有 scene_name。只引用用户提供的原文，网页和品类评论都不能证明同款表现。':
+   work.module==='script'?'顶层 shots 每条必须有 time_range、visual、voiceover。动作和拍摄计划用中文，口播为指定语言。首句与正文须衔接。若附有已锁定的 A/B 文案，分别原样放在 hook_ab_variants 的 hook_line 中，第一镜用 A。其余内容共用。':'';
+ const input={messages:[messages[0],{role:'user',content:messages[1].content+'\n'+format+
+   '只输出约定的一个 JSON 对象，使用双引号，勿加 Markdown。内容简明完整。'}],
+   temperature:0.25,max_tokens:5000,response_format:{type:'json_object'}};
+ let out;
+ try{out=await ai.run(alternate,input)}
+ catch(e){
+   receipt.providerCode=String(e?.code||e?.name||'inference').replace(/[^\w.-]/g,'').slice(0,42);
+   throw Object.assign(Error('inference'),{status:503});
  }
- const output=value?.output??value;
- const content=Array.isArray(output)?output.find(o=>o.type==='text')?.value:output?.choices?.[0]?.message?.content??output?.text??output;
- const usage=value?.usage||output?.usage||{};
- return {id:value?.run_id||value?.id,usage:{...usage,...(value?.cost!=null&&Number.isFinite(Number(value.cost))?{cost:Number(value.cost)}:{})},
-   choices:[{message:{content:typeof content==='string'?content:JSON.stringify(content)}}]};
+ const value=out?.response??out?.choices?.[0]?.message?.content??out;
+ const content=typeof value==='string'?value:JSON.stringify(value);
+ return {usage:out?.usage,choices:[{message:{content},finish_reason:out?.finish_reason}]};
 }
 
 export async function runStage(payload,env,request=fetch,{reserve=false}={}){
@@ -94,9 +82,9 @@ export async function runStage(payload,env,request=fetch,{reserve=false}={}){
      }
    }
    if(!out){
-     receipt.model=alternate;
-     warning=[warning,'主模型额度不足或繁忙，本次由 DeepSeek 备用模型生成。'].filter(Boolean).join(' ');
-     out=await alternateText(request,env.SANDBASE_API_KEY,messages,receipt);
+     receipt.model=alternate;receipt.provider='Cloudflare Workers AI';
+     warning=[warning,'主模型额度不足或繁忙，本次由 Cloudflare 备用模型生成。'].filter(Boolean).join(' ');
+     out=await alternateText(env.AI,messages,receipt,work);
    }
    const u=out.usage||{},c=out.choices?.[0];
    receipt.upstream=id(out.id);
@@ -110,7 +98,7 @@ export async function runStage(payload,env,request=fetch,{reserve=false}={}){
  const data=await executeStage(payload,res,provider);
  receipt.status=res.code===200?'ok':'error';receipt.elapsedMs=Date.now()-start;
  if(res.code!==200||(!data.structured&&!data.answer&&!data.tool)){
-   const reason=receipt.search&&receipt.search.status!=='ok'&&!receipt.upstream&&res.code===502?
+   const reason=receipt.search&&receipt.search.status!=='ok'&&!receipt.primary&&!receipt.upstream&&res.code===502?
      '检索未获得可核实资料，请补充商品链接与买家原话':
      (data.error||'没有取得完整的调研或脚本').replace(/。$/,'');
    throw Object.assign(Error('stage'),{reason,receipt});

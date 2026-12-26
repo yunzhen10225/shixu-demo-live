@@ -174,7 +174,7 @@ export function mountProduct(root){
         ${!item.stale&&!active?`<form class="pf-change">
           ${item.error?'':'<label>修改最新一版脚本<textarea name="change" required rows="3" maxlength="1000" placeholder="例如，先展示拿出碗的动作，再解释原因"></textarea></label>'}
           <button class="btn primary" type="submit">${item.error?'继续未完成的步骤':'确认生成第 '+(version+1)+' 版'}</button>
-          <small>${item.research?'1 次文字调用':'1 次检索、调研和写稿各 1 次'} · SandBase 按量计费，主模型受限时改用 DeepSeek 免费模型</small><p role="alert"></p></form>`:''}
+          <small>${item.research?'1 次文字调用':'1 次检索、调研和写稿各 1 次'} · 主模型受限时改用 Cloudflare AI，按实际用量计费</small><p role="alert"></p></form>`:''}
         <details><summary>原始需求</summary><pre>${esc(item.brief)}</pre></details>
        </aside>
      </div>`;
