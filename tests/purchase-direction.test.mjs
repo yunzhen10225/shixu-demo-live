@@ -69,3 +69,12 @@ test('没有实测的外观对比以观察任务开场，不能预设搭配结�
  assert.match(build('en-US')[0].voiceover,/^Watch /);
  assert.doesNotMatch(build('en-US')[0].voiceover,/match|same|blend/i);
 });
+
+test('缺件限定从商品原页完整进入证明镜和结果，首句留在时长内',()=>{
+ const item={id:'work-piano',...parseProductRequest(text),research:{id:'r',workId:'work-piano',structured:needs},drafts:[]};
+ const input=stagePayload(item,'script'),plan=input.work.script_plan;
+ assert.equal(plan.motive.key,'missing');
+ assert.ok(plan.beats[0].voiceover.split(/\s+/).length<=7);
+ assert.match(plan.beats[1].visual,/商品原页/);
+ assert.ok(plan.beats[1].visible_result.includes(plan.subtitle.find(s=>s.includes('not included'))));
+});

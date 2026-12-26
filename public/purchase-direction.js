@@ -46,7 +46,31 @@ function makeDirection(row,plan){
   const subject=key==='missing'?label.replace(/\s+(?:is |are )?(?:not included|sold separately).*$/i,''):label;
   const focus=key==='missing'&&subject?question.replace('哪一件','「'+subject+'」'):
       key==='exclude'&&subject?'选择同名款时，如何识别「'+subject+'」这条例外？':question;
-  return {key,question:focus,trigger,proof,decision,a,b};
+  const seller=plan.seller.cues.join(' ');
+  const ref=plan.title;
+  const context={key,question:focus,trigger,proof,decision,a,b};
+  if(key==='missing'&&subject){
+    context.trigger='开工前，把备件清单上的「'+subject+'」这一项留空，样件在旁边';
+    context.proof='在商品原页的截图片段上，圈出「'+label+'」整行，样件只作背景';
+    context.decision='只把「'+subject+'」写入待确认清单，先弄清这件是否需要另备。其他配件和旧件能否沿用均未知';
+  }else if(key==='exclude'&&subject){
+    context.trigger='选购前，手指停在买家自己的车型或款式记录上，样件放在一旁';
+    context.proof='并排拍买家的版本记录与商品原页截图，只圈出「'+label+'」';
+    if(plan.disputed)context.decision='属于例外先排除，其他款仍需量货箱长度，展示测量的起止点，不给读数';
+  }else if(key==='position'){
+    const positions=/upper (?:&|and) lower/i.test(seller)?'上臂与下臂':/尾灯/.test(ref)&&/倒车灯/.test(ref)?'尾灯壳与倒车灯壳':'';
+    if(positions){
+      context.question=positions+'，我打算换的是哪一个？';
+      context.trigger='拿起需要维修位置的正面照片，先指出要换的位置，只区分'+positions;
+      context.proof='将原位置照片与商品页标出的'+positions+'逐一对照，不假设其他位置或到货件数';
+      context.decision='拍下要换的位置，把对应的部位名称写在照片旁再选购';
+    }
+  }else if(key==='space'&&/篮|basket/i.test(ref)){
+    context.trigger='出发前，一只旅行包和一只收纳箱摆在空篮旁，准备取舍';
+    context.proof='固定俯拍，沿篮底和两件行李的外轮廓比划占地，不装车、不试承重';
+    context.decision='记下行李占地和要留的空隙，决定带哪件，容量还需实测';
+  }
+  return context;
 }
 export function purchaseDirection(plan,previous,rotate=false){
   const options=possible(plan);

@@ -70,12 +70,13 @@ export function directorInput(work){
   return {
     商品:p.title,任务:work.brief,市场:work.market,平台:work.platform,规格:work.creative_requirements,
     待验证的购买问题和场景:p.buyer,
-    卖家标注仅供核对:p.seller?.cues,
+    卖家标注仅供核对:p.motive?.key==='trace'?undefined:p.seller?.cues,
     仅作标签特写不得念出的参考编号:p.seller?.identifiers,
     已核实商品事实:p.measured?.length?p.measured:'没有实测，仅能展示可见细节和核对动作',
     第二镜必须出现的卖家限定字幕:p.subtitle,
     核对动作:p.disputed?'货箱长度有争议，提醒自行核对长度，不出现读数。':undefined,
     拍摄底稿:p.beats,
+    拍摄素材:p.beats&&p.motive?'一件未安装的静态样件、商品原页截图和底稿点名的照片或道具。没有包装标签、说明书、第二款实物或内部结构资料。资料文字一律只在商品原页或字幕展示。':undefined,
     本轮购买动机假设:p.motive&&{买家决策:p.motive.question,当下处境:p.motive.trigger,关键证明:p.motive.proof,看完后做什么:p.motive.decision,
       首句A:p.motive.a,首句B:p.motive.b},
     锁定首句:work.locked_opening,
@@ -86,9 +87,9 @@ export const directingRules=`当有购买动机假设时，用具体处境引出
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
-有拍摄底稿时，在底稿的动作范围内写具体景别和中文动作，填入台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
+有拍摄底稿时，逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
 A 用简短陈述、近景揭示、动作或反差起句，不用问句。B 用一个需要作选择的具体疑问切入同一动机，不能把 A 改成反问句，不能切到另一个卖点。开口就点出独特细节，别用 Check / Verify / Count / Make sure 之类的笼统命令句。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
-首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
+B 最好只用四个词，换一个同动机的选择理由。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
 {"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"中文切点","visual":"用中文写出镜头动作、实物状态和资料字幕","voiceover":"","voiceover_zh":"这句口播的中文对照","objection":"中文顾虑","visible_result":"中文可见细节","sfx":""}],"constraints":[]}`;
 
 // These are production decisions, made before requesting any dialogue.
@@ -100,6 +101,30 @@ function finishOpening(title){
   if(/盖板|拖钩盖|cover/i.test(title))return 'Watch the light on this cover.';
   if(/侧裙|side skirt/i.test(title))return 'Trace the lower edge.';
   return 'Watch the light along this edge.';
+}
+function openingLine(plan,motive){
+  if(!motive)return;
+  const {title,subtitle,seller}=plan;
+  switch(motive.key){
+    case 'finish': return finishOpening(title);
+    case 'trace': return 'Looks alone can fool you.';
+    case 'space': if(/篮|basket/i.test(title))return 'A bag, a bin, one basket.';break;
+    case 'drive': return 'Find your drivetrain before ordering.';
+    case 'market': return 'Same name, different markets.';
+    case 'missing': {
+      const part=subtitle.find(t=>/not included|sold separately/i.test(t))?.match(/^([a-z]+(?: [a-z]+){0,3}?) (?:is |are )?(?:not included|sold separately)/i)?.[1];
+      if(part)return 'Plan for this: '+part+'.';
+      break;
+    }
+    case 'exclude': {
+      const model=subtitle.find(t=>/^not for /i.test(t))?.match(/^not for (.{1,28})$/i)?.[1];
+      if(model&&model.split(/\s+/).length<=3)return 'Look twice: '+model+'.';
+      break;
+    }
+    case 'position':
+      if(/upper (?:&|and) lower/i.test(seller.cues.join(' ')))return 'Upper arm or lower arm?';
+      if(/尾灯/.test(title)&&/倒车灯/.test(title))return 'Tail light or backup light housing?';
+  }
 }
 export function outline(plan,angle,language,motive){
   if(!/^en/.test(language))return;
@@ -122,12 +147,13 @@ export function outline(plan,angle,language,motive){
     surface:['拉近到一条边缘，让观众猜全貌','保持样件未安装，平移展示局部轮廓与邻近表面','拉远，将两者放在同一光线下，请买家判断外观搭配'],
     action:['从空间或连接位置提出疑问','手指沿静置样件轮廓移动，停在使用空间旁','保留全景，展示买家需要预留和核对的位置']
   };
+  const lead=openingLine(plan,motive);
   const [opening,proof,ending]=motive?[motive.trigger,motive.proof,motive.decision]:shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
   const literal=kind==='drive'?'Compare your drivetrain with the listing.':limits.length===1&&/^[a-z0-9 "'×.-]+$/i.test(limits[0])&&
     limits[0].split(/\s+/).length<=8&&!port?'The listing says: '+limits[0].replace(/\.$/,'')+'.':undefined;
   return [
-    {time_range:'0–3s',opening,...(motive?.key==='finish'?{voiceover:finishOpening(plan.title)}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
-    {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),voiceover:!motive||motive.key==='missing'?literal:undefined},
+    {time_range:'0–3s',opening,...(lead?{voiceover:lead}:{}),visual:motive?opening+'。样品同框，保持原状。':'样品局部特写。先露出与首句相关的细节，保持原状。'},
+    {time_range:'3–9s',visual:proof+(limits.length?'。资料字幕「'+limits.join('」「')+'」':''),...(motive?.key==='missing'&&missing?{visible_result:'商品原页写明「'+missing+'」'}:{}),voiceover:!motive||['missing','exclude','market','drive'].includes(motive.key)?literal:undefined},
     {time_range:'9–15s',visual:ending}
   ];
 }
