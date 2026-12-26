@@ -92,9 +92,9 @@ export const directingRules=`避开近期旧稿的惯用开头、正文、收尾
 第二镜 visual 里写出每条限定字幕，注明来自商品资料。英文市场逐字保留英文，其他语种准确翻译。空数组时跳过。配件限制仅指原文点名的那一个部件，保留颜色、部位和单复数，画面也禁止扩大到整套、全部或其他配件。正文请用一个具体动作解释这条限制会影响什么选择。无字幕时展示本品独有可见细节。年份不代表都能装。若已有指定分镜或锁定正文，在对应证据镜内保留限定，不得改动指定台词。`;
 
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
-有拍摄底稿时，逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
+有拍摄底稿时，每镜 visual 都用中文书写，即使有英文口播和英文资料字幕也不改变运镜与动作的中文。逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
 A 用简短陈述、近景揭示、动作或反差起句，不用问句。B 用一个需要作选择的具体疑问切入同一动机，不能把 A 改成反问句，不能切到另一个卖点。开口就点出独特细节，别用 Check / Verify / Count / Make sure 之类的笼统命令句。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
-B 最好只用四个词，换一个同动机的选择理由。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
+B 优先按本轮首句B的具体取舍提出短问题，不要套 Avoid、Don’t、Stop、Why risk 一类恐吓句式。英文 B 用三至五词，长配件名留给原页字幕。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
 {"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"中文切点","visual":"用中文写出镜头动作、实物状态和资料字幕","voiceover":"","voiceover_zh":"这句口播的中文对照","objection":"中文顾虑","visible_result":"中文可见细节","sfx":""}],"constraints":[]}`;
 
 // These are production decisions, made before requesting any dialogue.
@@ -118,7 +118,7 @@ function openingLine(plan,motive){
     case 'market': return 'Same name, different markets.';
     case 'missing': {
       const part=subtitle.find(t=>/not included|sold separately/i.test(t))?.match(/^([a-z]+(?: [a-z]+){0,3}?) (?:is |are )?(?:not included|sold separately)/i)?.[1];
-      if(part)return 'Plan for this: '+part+'.';
+      if(part)return part.split(' ').length>2?'One item needs a closer look.':'Plan for this: '+part+'.';
       break;
     }
     case 'exclude': {

@@ -6,7 +6,7 @@ const starts=[
   'This kit','The listing says','The first','You need','You can','See how','See the',
   'Is your','Is this','Does your','Does this','Do you','Did you','Can you','Can this',
   'What if','What’s the','How do','How would','Why does','Which one','Need more',
-  'Have you','If you','If your','No marking','Ask the','Want to','Trying to',
+  'Have you','If you','If your','No marking','Ask the','Want to','Trying to','Avoid','Spot the','Can visual','Why risk','Don’t risk','Worried about','Is it',
   'Find the','Measure your','Compare the','Compare your','Verify the','Verify your',
   'Place the','Line up','Match the','Notice the','Slide the','Hold the','Align the',
   'Check','Compare','Verify','Measure','Find','Watch','Look','Notice','Photograph'

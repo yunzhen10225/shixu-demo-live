@@ -65,3 +65,14 @@ test('相同判断路径跨商品时改用另一套动作，人工改稿仍保�
  assert.equal(edit.script_plan.history,undefined);
  assert.deepEqual(edit.prior_draft,prior.structured);
 });
+
+test('相同品类根据顾虑选择不同的备选切入，不能都写成损失提醒',()=>{
+ const angle=body=>stagePayload(product('同类评论：'+body+'｜https://shop.example.com/post/2'),'script').work.script_plan.motive;
+ const travel=angle('I carry luggage on trips');
+ const trailer=angle('We use it instead of our trailer');
+ assert.notEqual(travel.b,trailer.b);
+ assert.doesNotMatch(travel.b+trailer.b,/代价|损失/);
+ const other={workId:'old',structured:{shots:[{voiceover:'Watch this.'}],hook_ab_variants:[{hook_line:'Avoid last minute trouble.'}]}};
+ const work=stagePayload(product(quote),'script','',undefined,false,[other]).work;
+ assert.ok(work.script_plan.history.avoid.includes('Avoid…'));
+});

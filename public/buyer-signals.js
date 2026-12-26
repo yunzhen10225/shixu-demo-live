@@ -112,7 +112,7 @@ const themes=[
  ['contents',/wir(?:e|i)ing|wiring|harness|splic|原车线|线束|破线|剪线/i,/harness|线束|音响|车机|接头|接口|radio|stereo/i,
   '想保留原车线束，下单前要核实什么？','将原车接口照片摊开，只圈出需要保留的连接端','并列拍接口照片与商品页配件名称，指向线束一项，不做接线或免改装承诺','把接口照片和自己的保留要求一起给卖家核对','原车接口朝向的局部照片','Keep the original wiring in mind.'],
  ['missing',/still (?:broken|doesn.t|not working)|keeps? (?:popping|coming back)|didn.t fix|还是坏|没解决|仍然|反复出现|故障灯/i,/not included|不含|另购|无电机|without/i,
-  '不想换错件，故障现象能决定买哪一件吗？','把待核对的维修记录放在样件旁，指向尚未确认的部件栏','展示商品原页中明确不提供的部件，记录与资料分开放，不诊断故障','先向维修人员核实所需部件，再按清单选择，不能承诺排除故障','商品原页的缺件说明','A warning light is not a diagnosis.'],
+  '不想换错件，故障现象能决定买哪一件吗？','镜头只对准维修单上空白的配件栏，样件作背景，不拍安装位','展示商品原页中明确不提供的部件，记录与资料分开放，不诊断故障','手指停在纸质维修单，先向维修人员核实所需部件，再按清单选择，不读样件标签或承诺排除故障','商品原页的缺件说明','A warning light is not a diagnosis.'],
  ['space',/trailer|trunk|luggage|no room|camping|拖车|后备箱|露营|行李|后排|空间不够/i,/basket|carrier|cargo|载物|收纳|置物|旅行包|行李/i,
   '短途只带几件东西，值得换运输方式吗？','地上摆两张去向卡，分别代表原来的运输方式和这次考虑的载物选择，旅行包放在中间','俯拍静置样件和旅行包的占地，记下要量的长宽，不装载、不代替承重测试','对照行李清单和车上条件，决定这趟是否值得改用载物篮','本趟要携带的物品全景','Is a trailer overkill today?'],
  ['finish',/close enough|not (?:quite )?exact|restoration|daily driver|driven weekly|日常代步|原厂还原|复原|不像原厂/i,/灯|外壳|面板|格栅|饰|housing|panel|lamp/i,
@@ -122,6 +122,19 @@ const themes=[
  ['identity',/return(?:ed)?|cancel(?:led|ed)|refund|退货|取消订单|退款|弃购/i,/./,
   '放弃前最该确认的是哪项条件？','将原先需求写在便签上，停在仍不确定的一项','将便签放到商品说明旁，展示有原文和仍需确认的界线','先确认影响自己决定的那一项，再做选择','商品原页中能回答疑问的段落','What would change your decision?']
 ];
+// The alternative has to resolve the same question in the same shot.
+function alternative(key,lead){
+ switch(key){
+   case 'identity': return '从两款外形相似切到下单年份是否确定，问下单前手里缺哪份记录';
+   case 'geometry': return lead.startsWith('Start')?'沿完整边沿有多个开口，问哪个位置容易漏看':'问买家要不要先拿到侧面照，再决定是否值得返工';
+   case 'drive': return '只问原配置之后车上还改过什么';
+   case 'finish': return lead.startsWith('Daily')?'请买家选出不能接受差异的细节':'从想保留的原车亮面反问，具体到相邻区域';
+   case 'contents': return lead.startsWith('Keep')?'问买家是否想保留原车线束':'从买家要开工的时刻切入，问手里是否有紧固件';
+   case 'missing': return '问买家维修单上需要的究竟是哪一件，不能暗示故障原因';
+   case 'space': return lead.includes('trailer')?'今天只带这几件，问买家会选哪种运输方式':'哪件行李最占地方';
+   default: return '用买家自己会问的短问题指向材料中未确定的那项';
+ }
+}
 export function customerDirections(plan,signals){
  const labels=[plan.title,...plan.seller.cues,...plan.subtitle].join(' ');
  const selected=[];
@@ -134,7 +147,7 @@ export function customerDirections(plan,signals){
      selected.push({key,question:travel?'行李该怎么分配，才能腾出车内空间？':question,
        trigger:travel?'在行李清单上分出要留在车里的物品和可另放的物品':trigger,proof,
        decision:travel?'比对需要腾出的空间和行李占地，再核对车上条件':decision,inset,lead:wording,
-       a:'从这次具体取舍切入，避免以通用检查动作开场',b:'从不做这个决定的代价切入，同一处境，不虚构结果',basis:row});
+       a:'从这次具体取舍切入，避免以通用检查动作开场',b:alternative(key,wording),basis:row});
      break;
    }
  }

@@ -30,12 +30,14 @@ export function varyDirection(m,plan,recent,id){
     m.trigger='在选择表上将最容易混淆的两个款式分在不同列，先露出待选款式';
     m.proof='翻开商品原页，从排除项画线到不能选的一栏，只依据原文排除';
     m.lead='Cross out the wrong version first.';
+    m.b='买家在两个候选中做选择，首句只问其车身形式';
     if(!plan.disputed)m.decision='把剩下的款式名称和车主记录逐字核对，仍不能保证适配';
   }
  const old=recent.filter(d=>d.workId!==id&&d.motive?.key===m.key);
  const alternative=secondSet[m.key];
  if(!old.length||!alternative||old[0].motive.trigger===alternative[0])return;
  const [trigger,proof,decision,lead,close]=alternative;
+  if(m.key==='trace')m.b='从手边没有识别码的困境提问，问卖家需要哪张照片，不再询问外观能否判断';
  Object.assign(m,{trigger,proof,lead});
  if(!plan.disputed)Object.assign(m,{decision,close});
 }
@@ -90,7 +92,11 @@ function makeDirection(row,plan){
   const seller=plan.seller.cues.join(' ');
   const ref=plan.title;
   const context={key,question:focus,trigger,proof,decision,a,b};
-  if(key==='missing'&&subject){
+  if(key==='market'){
+    context.proof='将买家的销售地区记录和商品原页的市场限定同框，仅凭中控台外观无法判断版本';
+    context.decision='让买家从版本记录中找出销售市场再决定，不能看接口推断销售地';
+  }else if(key==='missing'&&subject){
+    context.b='问开工前是否已另备该件，只提配件的核心名词，具体单复数和部位按正文。英文不超过五词';
     context.trigger='开工前，把备件清单上的「'+subject+'」这一项留空，样件在旁边';
     context.proof='在商品原页的截图片段上，圈出「'+label+'」整行，样件只作背景';
     context.decision='只把「'+subject+'」写入待确认清单，先弄清这件是否需要另备。其他配件和旧件能否沿用均未知';
