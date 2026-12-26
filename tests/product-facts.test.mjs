@@ -76,3 +76,20 @@ test('逐句原文定位保留引文身份，未定位时不归因',async()=>{
   const rows=sourceLinks([{label:'包装',text:'Includes the rear bracket'}],{shots:[{voiceover:'Here is the rear bracket.'}],hook_ab_variants:[{hook_line:'Which color?'}]});
   assert.equal(rows[0].match.label,'包装');assert.equal(rows[1].match,undefined);
 });
+
+test('未加红色限定的灯泡陈述即使换到后半句也应拦下，难度描述提示核对',()=>{
+  const x={brief:'资料：The red tail light bulb is sold separately.'};
+  for(const line of ['These lights arrive empty.', 'Fits this model, but bulbs are separate.']){
+    assert.ok(blocked(factReview(x,script(line))));
+  }
+  assert.ok(asks(factReview({},script('It takes one simple movement.'))));
+});
+test('三秒开场的七词目标分别提示 A 和 B，保留原始稿和语速上限',async()=>{
+  const {draftCheck}=await import('../public/delivery.js');
+  const requirements={opening_pair:true,language:'en-US',max_duration_seconds:3,max_wpm:180};
+  const structured={...script('This is a short line of eight words.','展示'),hook_ab_variants:[{hook_line:'Here is a short line of eight words.'}]};
+  structured.duration_seconds=3;structured.shots[0].time_range='0–3s';
+  const result=draftCheck({},{structured,requirements});
+  assert.equal(result.warnings.filter(w=>w.includes('7 词的写作目标')).length,2);
+  assert.equal(result.ok,true);
+});

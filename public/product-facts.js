@@ -68,7 +68,7 @@ function bedLengths(rows){
 
 const motorless=/motorless|(?:without|no|excluding)\s+(?:a\s+)?motor|motor\s+(?:is\s+)?not included|无电机|不(?:含|带|包括|配)电机/i;
 const redBulb=/(?:red (?:tail[ -]?light |tail lamp )?bulbs?.{0,22}(?:not included|sold separately|separate purchase)|(?:without|no|excludes?) red (?:tail[ -]?light )?bulbs?|(?:红色?|红光)(?:尾灯|尾)?灯?泡.{0,10}(?:不含|不包括|另购)|不含红色?(?:尾灯|尾)?灯?泡)/i;
-const allBulbs=/(?:\b(?:no|without|excludes?) (?:any )?bulbs?\b|(?:^|[;,.:]\s*|\ball )bulbs? (?:are |is )?(?:not included|sold separately)|不含(?:任何|所有|全部)?灯泡|(?:所有|全部)?灯泡(?:均|都)?(?:不含|另购|不包含))/i;
+const allBulbs=/(?:\b(?:no|without|excludes?) (?:any )?bulbs?\b|\bbulbs? (?:are |is )?(?:not included|sold separately|separate\b|excluded|not provided)|\b(?:lights?|housings?) (?:arrive|come)(?:s)? empty\b|不含(?:任何|所有|全部)?灯泡|(?:所有|全部)?灯泡(?:均|都)?(?:不含|另购|不包含))/i;
 const effects=[
   [/\b(?:easy[- ](?:to install|install(?:ation)?)|installs? in minutes)\b|安装简单|即装即用/i,'易安装'],
   [/fuel[- ]sav|sav(?:e|es|ing) (?:you )?(?:gas|fuel)|improv\w* (?:gas mileage|fuel economy)|省油|节油|降低油耗/i,'节油'],
@@ -148,6 +148,8 @@ export function factReview(item={},script={}){
     if(line)add('block',line.name+'使用已否定的说法，请撤下并核对。',n);
     if(measured.some(r=>key(r.text)===key(n.text)))add('ask','同一说法既有实测又被否定，请核对样品、条件和记录日期。',n);
   }
+  const ease=stated(/\b(?:one (?:simple|easy) (?:step|movement|move)|effortless(?:ly)?|in seconds|perfect fit)\b|一步轻松|轻松一步|完美适配/i);
+  if(ease&&!measured.some(x=>key(x.text)===key(ease.text)))add('ask',ease.name+'含有操作难度或适配程度的判断。请改成可观察步骤，或核实同款样品。',null,ease.text);
   for(const [pattern,topic] of effects){
     if(topic==='易安装'&&!find(pattern))continue;
     const row=find(pattern);

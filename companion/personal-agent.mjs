@@ -21,6 +21,8 @@ function guidance(item){
   if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
   if(draft?.angle)lines.push('切入点 · '+draft.angle.label+'。'+draft.angle.action);
   if(check?.flags?.length)lines.push('商品核对 · '+check.flags[0].message+'（'+check.flags[0].source.slice(0,72)+'）');
+  const pace=check?.warnings?.filter(w=>w.includes('7 词的写作目标'));
+  if(pace?.length)lines.push('开场试读 · '+pace.map(w=>w.split('，')[0]).join('、')+'。建议各缩至 7 词内。');
   if(item.cost&&draft)lines.push('制作 · '+item.cost.shots+' 镜 · '+formatSummary(item.cost));
   if(draft?.changes?.length)lines.push('本次变化 · '+draft.changes.join('，').slice(0,250));
   const note=item.notes?.at(-1);

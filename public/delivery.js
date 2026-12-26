@@ -59,9 +59,16 @@ export function draftCheck(item,draft){
   const facts=factReview(item,draft.structured);
   const stopped=facts.flags.filter(x=>x.level==='block');
   const errors=[...check.errors,...stopped.map(x=>x.message)];
+  const pace=[];
+  if(!draft.plan&&r.opening_pair&&/^en/.test(r.language)&&check.shots[0]?.seconds===3){
+    for(const [name,line] of [['A',draft.structured.shots[0]?.voiceover],['B',check.alternative]]){
+      const count=String(line||'').match(/[A-Za-z0-9]+(?:['’\-][a-zA-Z0-9]+)*/g)?.length||0;
+      if(count>7)pace.push(name+' 句有 '+count+' 词，超过 3 秒 7 词的写作目标。保留商品限定，用正常语速试读或缩短。');
+    }
+  }
   const repeat=draft.plan?null:openingWarning(draft.angle,draft.structured);
   const evidence=[...facts.flags.filter(x=>x.level==='ask').map(x=>x.message),...evidenceQuestions(item.brief,draft.structured).filter(x=>!x.includes('两种尺寸')||!facts.flags.some(v=>v.message.includes('货箱长度')))];
-  return {ok:errors.length===0,seconds:check.seconds,alternative:check.alternative,errors,warnings:[...evidence,...check.warnings,...(repeat?[repeat]:[])],evidence,flags:facts.flags};
+  return {ok:errors.length===0,seconds:check.seconds,alternative:check.alternative,errors,warnings:[...evidence,...pace,...check.warnings,...(repeat?[repeat]:[])],evidence,flags:facts.flags};
 }
 export function advice(item,ctx={}){
   const d=item.drafts.at(-1);
