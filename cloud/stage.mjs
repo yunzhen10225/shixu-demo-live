@@ -21,6 +21,37 @@ export function webSources(raw){
  return [...links.values()];
 }
 
+// The free endpoint is a SandBase tool. Read its result without replaying a submitted run.
+async function alternateText(request,key,messages,receipt){
+ const body={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'sandbase_run',arguments:{
+   name:'sandbase_deepseek_deepseek_v4_1_flash_free',
+   arguments:{messages,max_tokens:6500,temperature:0.35,response_format:{type:'json_object'}}
+ }}};
+ const r=await request('https://api.sandbase.ai/v1/mcp',{
+   method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+   body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(155000)
+ });
+ receipt.transport='mcp';receipt.http=r.status;
+ if(!r.ok)throw Object.assign(Error('upstream'),{status:r.status});
+ const raw=await r.text();
+ const data=JSON.parse(raw.startsWith('event:')||raw.startsWith('data:')?
+   raw.split(/\r?\n/).find(line=>line.startsWith('data:'))?.slice(5):raw);
+ const result=data.result;
+ const text=result?.content?.find(x=>x.type==='text')?.text;
+ let value=result?.structuredContent;
+ if(!value&&text){try{value=JSON.parse(text)}catch{value={output:text}}}
+ if(!result||result.isError||value?.error||value?.status==='failed'){
+   const code=String(value?.error?.code||data.error?.code||'');
+   receipt.providerCode=/^[\w.-]{1,55}$/.test(code)?code:undefined;
+   throw Object.assign(Error('model'),{status:/balance|fund|credit/i.test(code)?402:502});
+ }
+ const output=value?.output??value;
+ const content=Array.isArray(output)?output.find(o=>o.type==='text')?.value:output?.choices?.[0]?.message?.content??output?.text??output;
+ const usage=value?.usage||output?.usage||{};
+ return {id:value?.run_id||value?.id,usage:{...usage,...(value?.cost!=null&&Number.isFinite(Number(value.cost))?{cost:Number(value.cost)}:{})},
+   choices:[{message:{content:typeof content==='string'?content:JSON.stringify(content)}}]};
+}
+
 export async function runStage(payload,env,request=fetch,{reserve=false}={}){
  const start=Date.now(),receipt={id:randomUUID(),provider:'SandBase',model,status:'started',at:new Date().toISOString()};
  const post=async(path,input,ms)=>{
@@ -53,12 +84,10 @@ export async function runStage(payload,env,request=fetch,{reserve=false}={}){
    }else if(work.module==='script'){
      systemPrompt+='\n给出可以拍摄的探索稿。镜头描述用中文，口播和备选口播严格使用指定语言。只写实际可展示的动作，注意前后物品状态和时长。';
    }
-   const generate=selected=>post('chat/completions',{model:selected,temperature:0.35,max_tokens:6500,
-     ...(selected===alternate&&{response_format:{type:'json_object'}}),
-     messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]},155000);
+   const messages=[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}];
    let out;
    if(!reserve){
-     try{out=await generate(model)}
+     try{out=await post('chat/completions',{model,temperature:0.35,max_tokens:6500,messages},155000)}
      catch(e){
        if(![402,429,503].includes(e.status))throw e;
        receipt.primary={model,status:e.status};
@@ -67,7 +96,7 @@ export async function runStage(payload,env,request=fetch,{reserve=false}={}){
    if(!out){
      receipt.model=alternate;
      warning=[warning,'主模型额度不足或繁忙，本次由 DeepSeek 备用模型生成。'].filter(Boolean).join(' ');
-     out=await generate(alternate);
+     out=await alternateText(request,env.SANDBASE_API_KEY,messages,receipt);
    }
    const u=out.usage||{},c=out.choices?.[0];
    receipt.upstream=id(out.id);

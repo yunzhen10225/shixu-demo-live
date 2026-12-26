@@ -45,7 +45,7 @@ export function goalForm(g,cloud=false){
     <div data-goal-extra="share">${field('marketUnits','同期市场订单量',v.marketUnits,'number','min="1" placeholder="请按同一市场和周期填写"')}</div>
     <p class="hint" id="goal-help"></p>
     ${text('note','决策背景与数据来源（选填）',v.note,false)}
-    <p class="hint">${cloud?'按北京时间统计发布日，记录保存在这件云端作品中。':'按本机时区统计发布日。目标方向和已锁定的实验文案会用于后续生成，预算、成本和备注只保存在此浏览器。'}${g?'修改会建立新版本，原目标和实验仍可查阅。':''}</p>
+    <p class="hint">${cloud?'按北京时间统计发布日。云端改稿会参考目标方向和实验文案，不会发送预算、成本和备注。':'按本机时区统计发布日。目标方向和已锁定的实验文案会用于后续生成，预算、成本和备注只保存在此浏览器。'}${g?'修改会建立新版本，原目标和实验仍可查阅。':''}</p>
     ${footer(g?'保存新版本':'保存目标')}</form>`;
 }
 function syncGoal(form){

@@ -17,8 +17,8 @@ export function cloudPanel(state){
       <button type="button" class="small-link" data-more="${i}">补采数据</button></p>`).join('')||'<p>发布后选择对应的脚本版本。公开链接通常不提供商品点击和订单。</p>'}</div>
     <div><h3>历史参考 · ${references.length} 条记录</h3><small>不计入新品目标和实验结果。</small>
      ${references.map(r=>`<p><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title||r.video_id)} ↗</a>　${esc(r.platform)} · ${stamp(r.captured_at)}<br>
-       播放 ${num(r.views)}　${r.avg_watch_seconds!=null?'平均观看 '+num(r.avg_watch_seconds)+' 秒　':''}${r.completion_rate!=null?'完播率 '+num(r.completion_rate)+'%　':''}${r.likes!=null?'赞 '+num(r.likes)+'　':''}${r.comments!=null?'评论 '+num(r.comments)+'　':''}
-       <small>${r.mode==='manual_archive'?'手动录入 · '+esc(r.origin):'来自公开视频'}</small></p>`).join('')}</div>
+       播放 ${num(r.views)}　${r.avg_watch_seconds!=null?'平均观看 '+num(r.avg_watch_seconds)+' 秒　':''}${r.completion_rate!=null?'完播率 '+num(r.completion_rate)+'%　':''}${r.likes!=null?'赞 '+num(r.likes)+'　':''}${r.comments!=null?'评论 '+num(r.comments)+'　':''}${r.shares!=null?'分享 '+num(r.shares)+'　':''}
+       <small>${r.mode==='manual_archive'?'手动录入 · '+esc(r.origin):r.mode==='tiktok_public'?'TikTok 公开页':'SandBase 公开数据'}</small></p>`).join('')}</div>
     <details id="cloud-log"><summary>经营过程与归因 · ${process_events.length} 条</summary>
     ${[...process_events].reverse().map(e=>`<p><b>${esc(e.title)}</b>　${esc(e.actor)} · ${stamp(e.at)}<br>${e.notes.map(esc).join('<br>')}</p>`).join('')}</details>
   </section>`;

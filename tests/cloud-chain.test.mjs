@@ -16,13 +16,15 @@ test('检索失败保留随附的资料，模型明确限额才用备用模型�
   const item={id:'work-budget-unit',...parseProductRequest('新品：收纳箱，调研后写 15 秒英文脚本。\n资料：https://example.com/docs 实物样品有两只把手，装载前要先打开。')};
   const calls=[];
   const out=await runStage(stagePayload(item,'needs'),{SANDBASE_API_KEY:'private'},async(url,init)=>{
-    calls.push(JSON.parse(init.body).model);
+    const request=JSON.parse(init.body);
+    calls.push(request.model??request.params.arguments.name);
     if(calls.length<3)return Response.json({},{status:402});
-    return Response.json({usage:{total_tokens:99},choices:[{message:{content:JSON.stringify({
-      pains:[{tag:'搬运'}],real_scenes:[{scene_name:'上下楼'}]})}}]});
+    assert.ok(url.endsWith('/mcp'));
+    const value=JSON.stringify({pains:[{tag:'搬运'}],real_scenes:[{scene_name:'上下楼'}]});
+    return Response.json({result:{structuredContent:{usage:{total_tokens:99},output:[{type:'text',value}]}}});
   });
-  assert.deepEqual(calls,['firecrawl/search','google/gemini-3.5-flash-lite','deepseek/deepseek-v4.1-flash:free']);
-  assert.equal(out.model,calls[2]);assert.equal(out.usageReceipt.tokens,99);
+  assert.deepEqual(calls,['firecrawl/search','google/gemini-3.5-flash-lite','sandbase_deepseek_deepseek_v4_1_flash_free']);
+  assert.equal(out.model,'deepseek/deepseek-v4.1-flash:free');assert.equal(out.usageReceipt.tokens,99);
   assert.equal(out.usageReceipt.primary.status,402);assert.equal(out.usageReceipt.search.code,402);
   assert.doesNotMatch(JSON.stringify(out),/private/);
 });
