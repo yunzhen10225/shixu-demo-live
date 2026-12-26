@@ -38,13 +38,13 @@ export function validateGoal(raw) {
   const unitCost=numeric(raw.unitCost,'每单变动成本'),budget=numeric(raw.budget,'广告预算');
   const marketUnits=numeric(raw.marketUnits,'同期市场订单量');
   check(marketUnits==null || (integer(marketUnits) && marketUnits>0),'同期市场订单量请填写正整数，未知时留空。');
-  return {metric,target,start,end,traffic,account,currency,unitCost,marketUnits,budget,note};
+  return {metric,target,start,end,traffic,account,currency,unitCost,marketUnits,budget,note,...(raw.timeZone==='Asia/Shanghai'?{timeZone:'Asia/Shanghai'}:{})};
 }
 
 function inScope(goal,s) {
   const d=new Date(s.published_at);
   if (!Number.isFinite(d.getTime())) return false;
-  const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const day=goal.timeZone==='Asia/Shanghai'?new Date(+d+8*3600000).toISOString().slice(0,10):[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   return day>=goal.start && day<=goal.end && (!goal.account || clean(s.account)===goal.account)
     && (goal.traffic==='all' || sourceGroup(s)===goal.traffic);
 }

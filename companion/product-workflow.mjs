@@ -53,7 +53,7 @@ export function productSummary(item){
 
 // The work record owns the entire chain. The research is an ordinary needs result.
 // An exploratory script is attached to that result and cannot impersonate a human review.
-export function createProductFlow(ops,{stage}){
+export function createProductFlow(ops,{stage,businessContext}){
   const active=new Map();
   const read=id=>ops.get('product_run',id);
   const current=item=>{
@@ -120,9 +120,11 @@ export function createProductFlow(ops,{stage}){
         if(!current(item))throw Error('changed');
         item.phase=kind;
         const input=stagePayload(item,kind,change);
+        const context=businessContext?.(id);
+        if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);
         log(item,'工作台','开始'+labels[kind],kind==='needs'?item.market+' · '+item.platform:
-          '引用本作品调研，生成 '+item.creative_requirements.max_duration_seconds+' 秒探索稿。',{basis,inputHash:hash(input)});
+          '引用本作品调研，生成 '+item.creative_requirements.max_duration_seconds+' 秒探索稿。',{basis,inputHash:hash(input),goalId:context?.goalId,planId:context?.planId});
         const data=await stage(input);
         if(!checked(data,kind))throw Object.assign(Error('incomplete'),{reason:labels[kind]+'内容不完整',receipt:data?.usageReceipt});
         if(!current(item))throw Object.assign(Error('changed'),{receipt:data.usageReceipt});

@@ -14,7 +14,7 @@ export async function cloudRequest(op,id='',input){
     response=await fetch('/api/agent?op='+op+(id?'&id='+encodeURIComponent(id):''),{
       method:input?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
       headers:{'x-shixu':'1',...(input?{'content-type':'application/json'}:{})},
-      ...(input?{body:JSON.stringify(input)}:{}),signal:AbortSignal.timeout(20000)
+      ...(input?{body:JSON.stringify(input)}:{}),signal:AbortSignal.timeout(op==='business'?38000:20000)
     });
   }catch{throw Error('暂时无法连接云端，请检查网络。')}
   const data=await response.json().catch(()=>null);
@@ -168,12 +168,13 @@ export function mountProduct(root){
        <aside class="pf-sheet">
         <h3>任务进度</h3>
         <ol class="pf-steps">${[['提交新品',true,origin(item)],['买家调研',item.research,pain],['分镜脚本',result,version?'第 '+version+' 版 · 待核实':'']].map(([label,ok,sub],i)=>`<li class="${ok?'pf-ok':''}"><i>${ok?'✓':i+1}</i><span><b>${label}</b><small>${esc(sub||(i===2&&!item.research?'等待调研':phase(item)))}</small></span></li>`).join('')}</ol>
+        ${item.stale?'':`<p><a class="btn" href="?view=business&cloud=${esc(item.id)}">经营目标与视频数据 →</a></p>`}
         ${item.error?`<p class="pf-fail">${esc(item.error)}</p>`:''}
         ${scene?`<p><small>选用场景</small>${esc(scene)}</p>`:''}
         ${!item.stale&&!active?`<form class="pf-change">
           ${item.error?'':'<label>修改最新一版脚本<textarea name="change" required rows="3" maxlength="1000" placeholder="例如，先展示拿出碗的动作，再解释原因"></textarea></label>'}
           <button class="btn primary" type="submit">${item.error?'继续未完成的步骤':'确认生成第 '+(version+1)+' 版'}</button>
-          <small>${item.research?'1 次文字调用':'1 次检索、至多 2 次文字调用'} · SandBase 按量计费</small><p role="alert"></p></form>`:''}
+          <small>${item.research?'1 次文字调用':'1 次检索、调研和写稿各 1 次'} · SandBase 按量计费，主模型受限时改用 DeepSeek 免费模型</small><p role="alert"></p></form>`:''}
         <details><summary>原始需求</summary><pre>${esc(item.brief)}</pre></details>
        </aside>
      </div>`;

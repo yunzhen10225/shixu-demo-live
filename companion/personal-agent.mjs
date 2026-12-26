@@ -78,7 +78,7 @@ export async function runPersonalModel(work,request=fetch){
 }
 
 // Only approved personal events enter this function. A message by itself never triggers a model call.
-export function createPersonalAgent({owner,ledger,send,run=runPersonalModel,clock=Date.now,readWorks,products}){
+export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPersonalModel,clock=Date.now,readWorks,products}){
   if(!/^ou_[a-zA-Z0-9_-]+$/.test(owner))throw Error('请先确认云端工作台的飞书接收人。');
   const log=(thread,step,detail)=>ledger.log({owner,thread,step,detail});
   async function offer(thread,round,heading,lines,question='',again=false,item=null){
@@ -109,13 +109,13 @@ export function createPersonalAgent({owner,ledger,send,run=runPersonalModel,cloc
         const found=products.list().filter(p=>!p.stale)[0];
         if(!found)return offer(thread,1,'最近新品',['还没有新品。输入「新品：」加产品名试试。']);
         const item=products.get(found.id);
-        return offer(thread,1,'最近新品',[item.title,item.error||(item.phase==='done'?'脚本第 '+item.drafts.length+' 版 · '+(item.drafts.at(-1)?.structured?.hook_line||'已保存'):'工作台正在处理。'),
+        return offer(thread,1,'最近新品',[item.title,...(readBusiness?.(item.id)||[]),item.error||(item.phase==='done'?'脚本第 '+item.drafts.length+' 版 · '+(item.drafts.at(-1)?.structured?.hook_line||'已保存'):'工作台正在处理。'),
           item.error?'在此卡片输入「继续」，由云端工作台接着执行。':'输入「改稿：」和修改要求可以在原作品中生成新版。'],'',true,item);
       }
       const parsed=products&&parseProductRequest(ask);
       if(parsed)return offer(thread,1,'新品 · 确认计划',[
         parsed.title,parsed.market+' · '+parsed.platform+' · '+parsed.creative_requirements.max_duration_seconds+' 秒',
-        '调研买家需求 → 写分镜脚本 → 保存到同一件作品。1 次检索、最多两次文字调用，按 SandBase 用量计费。只生成探索稿。',ask
+        '调研买家需求 → 写分镜脚本 → 保存到同一件作品。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 DeepSeek 免费模型，按 SandBase 实际用量计费。只生成探索稿。',ask
       ],ask);
       return offer(thread,1,ask?'核对问题':'新对话',[ask||'试试「新品：产品名，面向美国 TikTok，调研后写 15 秒英文脚本」。'],ask);
     }
@@ -141,7 +141,7 @@ export function createPersonalAgent({owner,ledger,send,run=runPersonalModel,cloc
     const product=products&&parseProductRequest(question);
     if(product&&!context.question)return offer(thread,round,'新品 · 确认计划',[
       product.title,product.market+' · '+product.platform+' · '+product.creative_requirements.max_duration_seconds+' 秒',
-      '工作台会保存原始要求、调研依据和脚本探索稿。1 次检索、最多两次文字调用，按 SandBase 用量计费。'
+      '工作台会保存原始要求、调研依据和脚本探索稿。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 DeepSeek 免费模型，按 SandBase 实际用量计费。'
     ],question);
     if(product||context.workId&&products){
       const edit=!product&&question.match(/^(?:改稿|修改脚本|重写脚本)[：:\s]+([\s\S]+)/);

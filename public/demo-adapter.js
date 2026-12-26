@@ -396,7 +396,7 @@ import {evidence,agentInput,focusNames,runFocus} from './agent-tools.js';
           try { data = JSON.parse(rawText); } catch { data = { error: resp.status === 503 ? '模型服务繁忙，本轮未生成结果。请稍后再试。' : `云端接口响应异常 (${resp.status})` }; }
           receipt = data.usageReceipt || receipt;
           if (resp.ok) break;
-          const isTransientBusy = (resp.status === 503 || resp.status === 429) && !data.localLimit;
+          const isTransientBusy = (resp.status === 503 || resp.status === 429) && !data.localLimit && !data.backupUsed;
           if (!isTransientBusy || tryIdx === retryPlan.length - 1) break;
         }
         if (work.status === 'cancelled') {

@@ -1,3 +1,4 @@
+import { reserveStage } from '../agent.js';
 import { metered } from '../../lib/center.mjs';
 import { executeStage } from '../../lib/engine.mjs';
 
@@ -20,5 +21,11 @@ export async function handler(req, res) {
   if (!allowIp(ip)) {
     return res.status(429).json({ localLimit:true,error: '今日体验次数已达上限（60次/天），请明天再试。' });
   }
-  return executeStage(req.body, res, null, req.headers);
+  const capture={status(code){this.code=code;return this},json(value){return value}};
+  const data=await executeStage(req.body,capture,null,req.headers);
+  if([429,503].includes(capture.code)&&!req.headers['x-gemini-model']){
+    const backup=await reserveStage(req);
+    if(backup)return res.status(backup.code).json(backup.data);
+  }
+  return res.status(capture.code).json(data);
 }

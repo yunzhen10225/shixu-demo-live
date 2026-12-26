@@ -2,13 +2,29 @@ const origin='https://shixu-demo-live.vercel.app';
 const service='https://shixu-agent.ssanir929.workers.dev';
 const cookie='__Host-shixu-workspace';
 const sessionValue=raw=>String(raw||'').split(';').map(x=>x.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
+// Only the owner may use the existing private workspace's model balance.
+export async function reserveStage(req,request=fetch){
+  const token=sessionValue(req.headers.cookie);
+  if(!/^[a-f0-9]{64}$/.test(token||'')||req.headers.origin!==origin||
+     req.headers['sec-fetch-site']!=='same-origin'||
+     Object.keys(req.headers).some(k=>k.startsWith('x-byok-')&&req.headers[k]))return;
+  const body=JSON.stringify(req.body);
+  if(!body||Buffer.byteLength(body)>200000)return;
+  try{
+    const response=await request(service+'/stage',{method:'POST',body,redirect:'error',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-Shixu-Session':token},signal:AbortSignal.timeout(180000)});
+    if(response.status===401||response.status===404)return;
+    const data=await response.json();
+    return {code:response.status,data:{...data,backupUsed:true}};
+  }catch{return {code:502,data:{backupUsed:true,error:'未收到云端备用模型的结果，请先查看用量再重试。'}}}
+}
 export function cloudApi(request=fetch){
  return async function agent(req,res){
    res.setHeader('Cache-Control','private, no-store');
    res.setHeader('X-Content-Type-Options','nosniff');
    const fail=(code,error)=>res.status(code).json({error});
    const {op,id}=req.query;
-   if(!['session','products','pair','logout'].includes(op))return fail(404,'找不到这个操作。');
+   if(!['session','products','pair','logout','business'].includes(op))return fail(404,'找不到这个操作。');
    if(req.headers['x-shixu']!=='1'||(req.headers.origin&&req.headers.origin!==origin)||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return fail(403,'请从拾序工作台进入。');
    if(!['GET','POST'].includes(req.method)||(req.method==='GET'&&['pair','logout'].includes(op))||
@@ -16,12 +32,13 @@ export function cloudApi(request=fetch){
    if(id!==undefined&&(typeof id!=='string'||!/^work-[\w-]{6,80}$/.test(id)))return fail(400,'请核对作品编号。');
    const token=sessionValue(req.headers.cookie);
    const valid=/^[a-f0-9]{64}$/.test(token||'');
-   if(!valid&&op==='products')return fail(401,'请先通过飞书登录。');
-   const body=req.method==='POST'?JSON.stringify(op==='products'?req.body||{}:{}):undefined;
+   if(op==='business'&&!id)return fail(400,'请指定云端作品。');
+   if(!valid&&['products','business'].includes(op))return fail(401,'请先通过飞书登录。');
+   const body=req.method==='POST'?JSON.stringify(['products','business'].includes(op)?req.body||{}:{}):undefined;
    if(body?.length>6000)return fail(413,'请缩短任务说明。');
    try{
      const response=await request(service+'/'+op+(id?'?id='+encodeURIComponent(id):''),{
-       method:req.method,body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(17000),
+       method:req.method,body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(op==='business'?34000:17000),
        headers:{'Content-Type':'application/json',...(valid?{'X-Shixu-Session':token}:{})}
      });
      const data=await response.json();

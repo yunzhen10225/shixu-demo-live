@@ -6,6 +6,8 @@ import {deliverCard} from '../lib/feishu-transport.mjs';
 import {FeishuSocket,asPersonal} from './socket.mjs';
 import {cloudStore} from './store.mjs';
 import {browserSessions} from './sessions.mjs';
+import {businessContext} from './business.mjs';
+import {businessRequest} from './business-route.mjs';
 import {runStage} from './stage.mjs';
 
 const respond=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -20,7 +22,7 @@ export class Workspace extends DurableObject {
    const {ops,ledger}=cloudStore(sql);
    this.ops=ops;this.ledger=ledger;
    this.sessions=browserSessions(sql);
-   this.products=createProductFlow(ops,{stage:payload=>runStage(payload,env)});
+   this.products=createProductFlow(ops,{businessContext:id=>businessContext(ops,id),stage:payload=>runStage(payload,env)});
    this.products.recover();
    this.socket=new FeishuSocket(config(env),body=>this.enqueue(body));
    this.busy=new Set();
@@ -52,7 +54,7 @@ export class Workspace extends DurableObject {
         body:{elements:[{tag:'div',text:{tag:'plain_text',content:ok?'浏览器已连接你的云端工作台。可以关闭这张卡片，返回原页面查看作品。':'登录码已用过或已过期，请回到工作台重新获取。'}}]}}});
      }else{
        await createPersonalAgent({owner,ledger:this.ledger,send,products:this.products,
-         readWorks:()=>this.ops.all('work')}).handle(event);
+         readBusiness:id=>businessContext(this.ops,id).summary,readWorks:()=>this.ops.all('work')}).handle(event);
      }
      item.state='complete';
    }catch{item.state='error'}
@@ -73,7 +75,7 @@ export class Workspace extends DurableObject {
      if(op==='wake'){await this.wake();return respond({ready:this.socket.state==='connected'})}
      if(op==='health'&&method==='GET'){
        if(this.socket.state!=='connected')await this.wake();
-       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true});
+       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY?'search-v2':'unconfigured'});
      }
      const token=request.headers.get('X-Shixu-Session')||'';
      if(op==='pair'&&method==='POST'){
@@ -83,9 +85,18 @@ export class Workspace extends DurableObject {
        return login?respond(login):respond({error:'登录请求过多，请稍后重试。'},429);
      }
      const signed=this.sessions.allowed(token);
-     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'});
+     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY,engine:'search-v2'});
      if(!signed)return respond({error:'请通过飞书私聊验证身份。'},401);
      if(op==='logout'&&method==='POST'){this.sessions.logout(token);return respond({ok:true})}
+     if(op==='stage'&&method==='POST'){
+       const raw=await request.text();
+       if(new TextEncoder().encode(raw).length>200000)return respond({error:'请缩短本轮资料。'},413);
+       try{
+         const result=await runStage(JSON.parse(raw),this.env,fetch,{reserve:true});
+         return respond(result);
+       }catch(e){return respond({error:e.reason||'备用模型未返回完整结果，请稍后再试。',backupUsed:true},502)}
+     }
+     if(op==='business')return await businessRequest(request,this.ops,this.env,respond);
      if(op!=='products')return respond({error:'找不到页面。'},404);
      const id=url.searchParams.get('id');
      if(id&&!/^work-[\w-]{6,80}$/.test(id))return respond({error:'作品编号无效。'},400);
@@ -111,9 +122,9 @@ export class Workspace extends DurableObject {
 export default {
  async fetch(request,env){
    const path=new URL(request.url).pathname;
-   if(!['/health','/session','/pair','/logout','/products'].includes(path))return new Response('Not found',{status:404});
+   if(!['/health','/session','/pair','/logout','/products','/business','/stage'].includes(path))return new Response('Not found',{status:404});
    if(path!=='/health'&&request.headers.get('Origin'))return respond({},403);
-   if(Number(request.headers.get('content-length'))>16000)return respond({},413);
+   if(Number(request.headers.get('content-length'))>(path==='/stage'?200000:16000))return respond({},413);
    return env.DESK.getByName('personal').fetch(request);
  },
  scheduled(event,env,ctx){

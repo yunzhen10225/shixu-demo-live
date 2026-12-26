@@ -1,3 +1,4 @@
+import {cloudDesk} from './cloud-business.js';
 import {createBusiness,businessLink,resolveWork,homeBusiness} from './business-view.js';
 import {mountProducts,queueHtml,workHtml,mountProduct} from './product-agent.js';
 import './demo-adapter.js';
@@ -789,7 +790,15 @@ function settings(){
 }
 let productId='';
 const businessView={id:'',example:false,mode:'default'};
-const business=createBusiness({getState:()=>state,view:businessView,api,modal,toast,refresh,render,snapshotForm,pageTitle});
+const cloud=cloudDesk({view:businessView,modal,render,toast,snapshotForm});
+const businessState=()=>businessView.cloud?cloud.get():state;
+const showBusiness=createBusiness({getState:businessState,view:businessView,
+ api:(path,method,body)=>businessView.cloud?cloud.save('business',body):api(path,method,body),
+ modal,toast,refresh:async()=>businessView.cloud?render():refresh(),render,snapshotForm,pageTitle});
+function business(){
+ if(businessView.cloud&&!cloud.valid())return '<section class="surface pf" data-cloud-pending>正在读取云端经营记录…</section>';
+ return showBusiness();
+}
 const pageViews={business,models:()=>'<div id="models-mount"></div>',assistant:()=>productId?workHtml(productId):'<div id="assistant-mount"></div>',studio:()=>'<div id="studio-mount"></div>',home,tasks,diagnosis,library,methods:methodsView,settings};
 let remake,remakeEntry;
 let mountCenter,mountAssistant,agentEntry=new URL(location.href).searchParams.get('try')==='review'?'example':null;
@@ -804,6 +813,7 @@ function assistant(){
 }
 function showAssistant(){
  if(route==='assistant')return;
+ if(route==='business'&&businessView.cloud){location.href='?view=assistant&product='+encodeURIComponent(businessView.cloud);return}
  const work=route==='business'&&!businessView.example?resolveWork(state,businessView.id):state.works.find(w=>w.id===selected);
  const script=work&&active(state,work,'script');
  const title=work?.title||$('.crumb button:last-of-type')?.textContent||'工作台';
@@ -847,7 +857,9 @@ function readLocation(){
  productId=view==='assistant'&&/^work-[\w-]+$/.test(params.get('product'))?params.get('product'):'';
  selected=state.works.some(w=>w.id===key)?key:null;
  route=selected?'tasks':params.get('methods')==='knowledge'?'methods':Object.hasOwn(pageViews,view)?view:'home';
- Object.assign(businessView,{id:params.get('project')||'',example:route==='business'&&params.get('sample')==='1',mode:'default'});
+ cloud.reset();
+ const cloudId=route==='business'&&/^work-[\w-]{6,80}$/.test(params.get('cloud')||'')?params.get('cloud'):'';
+ Object.assign(businessView,{cloud:cloudId,id:cloudId||params.get('project')||'',example:!cloudId&&route==='business'&&params.get('sample')==='1',mode:'default'});
  reviewView.example=route==='diagnosis'&&params.get('sample')==='1';
  reviewView.tab=route==='diagnosis'&&params.get('reviewTab')||'all';
  reviewView.account='';
@@ -871,8 +883,9 @@ function render(){
   if(last&&Object.hasOwn(stageNames,stage))viewingStageByWork[last]=stage;
  }
  if(route!=='assistant')productId='';
+ if(route!=='business'){businessView.cloud='';cloud.reset()}
  const dest=new URL(location.href);
- for(const k of ['product','work','stage','reference','methods','tests','view','section','try','sample','reviewTab','project'])dest.searchParams.delete(k);
+ for(const k of ['product','work','stage','reference','methods','tests','view','section','try','sample','reviewTab','project','cloud'])dest.searchParams.delete(k);
  dest.hash='';
  if(selected){
   dest.searchParams.set('work',selected);
@@ -880,7 +893,8 @@ function render(){
  }else if(route==='methods')dest.searchParams.set('methods','knowledge');
  else if(route!=='home')dest.searchParams.set('view',route);
  if(route==='business'){
-   if(businessView.example)dest.searchParams.set('sample','1');
+   if(businessView.cloud)dest.searchParams.set('cloud',businessView.cloud);
+   else if(businessView.example)dest.searchParams.set('sample','1');
    else {businessView.id=resolveWork(state,businessView.id)?.id||'';if(businessView.id)dest.searchParams.set('project',businessView.id)}
  }
  if(route==='diagnosis'){
@@ -904,6 +918,7 @@ function render(){
  remakeEntry=null;
  if(route==='models')mountCenter??=createCenter({esc,icon,modal,toast,getState:()=>state});
  if(route==='assistant'){agentPanel.close();if(productId)mountProduct($('[data-product-view]'));else assistant()}
+ if(route==='business')void cloud.mount();
  if(route==='home')void mountProducts($('[data-product-queue="compact"]'));
  if(route==='tasks'&&!selected)void mountProducts($('[data-product-queue="wide"]'));
  if($('#feishu-mount'))void mountFeishu($('#feishu-mount'),esc,toast);
@@ -967,7 +982,7 @@ function importForm(){modal('导入素材',`<form id="import-form"><div class="f
 function snapshotForm(rid,entry=null){
  const field=(name,title,attrs='inputmode="decimal"')=>`<label class="field">${title}<input name="${name}" ${attrs}></label>`;
  const append=entry?.kind==='due', amend=entry&&!append;
- modal(amend?'核对发布记录':append?'补采发布数据':'记录发布数据',`<form id="snapshot-form" novalidate data-replace="${amend?esc(entry.snap.id):''}">${versionSelect(rid)}
+ modal(amend?'核对发布记录':append?'补采发布数据':'记录发布数据',`<form id="snapshot-form" novalidate data-replace="${amend?esc(entry.snap.id):''}">${versionSelect(rid,businessState(),!!businessView.cloud)}
  ${entry?`<p class="rb-hint">${append?'将新增一条采集记录，原始记录保留。请填写这次看到的指标。':'保留原始记录编号，补齐这次采集的信息。'}</p>`:''}
  <div class="tabs" ${entry?'hidden':''}><button type="button" data-ux="form" aria-pressed="true">手动填写</button><button type="button" data-ux="json" aria-pressed="false">粘贴 JSON</button></div>
  <div id="data-fields">
@@ -1009,7 +1024,7 @@ function readSnapshot(fd){
  }
  const data={...parseMetrics(fields),result_id:fd.get('result_id')};
  const form=$('#snapshot-form');
- const prior=state.snapshots.find(s=>s.id===form.dataset.original);
+ const prior=businessState().snapshots.find(s=>s.id===form.dataset.original);
  if(prior){
    for(const k of ['published_at','captured_at']){
      if(prior[k] && data[k] && Number.isFinite(Date.parse(prior[k])) && localMinute(new Date(prior[k]))===localMinute(new Date(data[k]))) data[k]=prior[k];
@@ -1032,7 +1047,7 @@ function metricError(f,err){
 }
 function rejectAssetForm(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(!usableAsset(a))return preview(key);modal('停用素材',`<form id="asset-reject-form" data-id="${esc(a.id)}"><p>${esc(a.title)}</p><div class="field"><label for="rejection-note">具体停用原因</label><textarea id="rejection-note" name="note" required minlength="8" autofocus placeholder="至少8字，说明错误、过期或不再适用的具体原因。"></textarea></div><p class="hint">原文件和历史记录保留，后续任务与制作不再使用这份素材。</p><div class="form-foot"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn danger">保存原因并停用</button></div></form>`);}
 async function preview(key){const a=state.assets.find(a=>a.id===key);if(!a)return;if(a.creative_reference)return creativeReferencePreview(a);let media='';const directUrl=assetFileUrl(a);const fetchSrc=directUrl||`/api/assets/${encodeURIComponent(a.id)}/file`;if(['.webp','.png','.jpg','.jpeg','.gif'].includes(a.extension))media=directUrl?`<img class="preview-large" src="${esc(directUrl)}" alt="${esc(a.title)}">`:`<div class="note">云端演示沙盒未打包该历史图片原件，保留元数据与指纹供查阅。</div>`;else if(videoAssets().includes(a)||a.extension==='.mp4')media=directUrl?`<video class="preview-large" controls src="${esc(directUrl)}"></video>`:`<div class="note">云端演示沙盒未打包该视频原件，保留元数据与指纹供查阅。</div>`;else if(['.mp3','.wav'].includes(a.extension))media=directUrl?`<audio controls src="${esc(directUrl)}"></audio>`:`<div class="note">云端演示沙盒未打包该音频原件。</div>`;else if(['.md','.txt','.csv','.json','.srt','.vtt'].includes(a.extension)){const text=await fetch(fetchSrc).then(r=>r.text());media=`<pre class="file-text">${esc(text.slice(0,24000))}</pre>`;}else media=directUrl?`<a class="btn" href="${esc(directUrl)}" target="_blank" rel="noopener">打开已登记文件</a>`:`<div class="note">该文件仅在本地索引中登记，云端沙盒未包含二进制原件。</div>`;modal('素材详情',`${media}<div class="section-heading"><h2>${esc(a.title)}</h2>${badge('muted',assetVerificationText(a))}</div><div class="metadata"><div><label>素材来源（用户声明）</label><p>${esc(originNames[a.origin]||originNames.unknown)}</p></div><div><label>使用状态</label><p>${esc(assetVerificationText(a))}</p></div>${!usableAsset(a)?`<div><label>停用原因</label><p>${esc(a.rejection_note||'未登记具体原因')}</p></div>`:''}<div><label>用途与备注</label><p>${esc(a.note||'未填写')}</p></div><div><label>标签</label><p>${esc(a.tags.join(' · ')||'未填写')}</p></div><div><label>原始文件</label><p>${esc(a.path)}</p></div><div><label>来源与范围</label><p>${esc(a.source_url||'本地文件')}<br>市场：${esc(a.market)} · 使用范围：${esc(a.rights)}</p></div><div><label>内容指纹</label><p>${esc(a.sha256)}</p></div></div>${usableAsset(a)?`<div class="card-actions">${videoAssets().includes(a)?`<button class="btn primary" data-remake-asset="${esc(a.id)}">拆解与复刻</button>`:''}<button class="btn danger" data-asset-reject="${esc(a.id)}">停用这份素材</button></div>`:''}`);}
-document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene],[data-adopt-hook-card],[data-adopt-cta-card]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.methodFb){const res=await api('/method-feedback','POST',{method_id:b.dataset.methodId,verdict:b.dataset.methodFb,work_id:b.dataset.workId||'',work_title:b.dataset.workTitle||'',video_id:b.dataset.videoId||''});const stageTitle=STAGE_LABELS[b.dataset.methodStage]||'对应阶段';toast(res.action==='removed'?'已撤销该条方法卡反馈':b.dataset.methodFb==='up'?`已记录「${stageTitle}」人工偏好 · 适用`:`已记录「${stageTitle}」人工偏好 · 不适用`);state=await api('/state');return showBoard();}if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSearch='';taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='business')Object.assign(businessView,{id:b.dataset.focusWork||selected||'',example:b.dataset.sample==='1',mode:'default'});if(b.dataset.route==='tasks'&&route==='home'){taskGroup='all';taskSearch='';}if(b.dataset.route==='diagnosis')Object.assign(reviewView,{tab:b.dataset.filter||'all',account:'',example:b.dataset.sample==='1'});if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
+document.addEventListener('click',async e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,[data-work],[data-asset],[data-toggle-pain],[data-pick-scene],[data-adopt-hook-card],[data-adopt-cta-card]');if(!b||b.dataset.desk)return;try{if(b.hasAttribute('data-close'))return $('#dialog').close();if(b.dataset.methodFb){const res=await api('/method-feedback','POST',{method_id:b.dataset.methodId,verdict:b.dataset.methodFb,work_id:b.dataset.workId||'',work_title:b.dataset.workTitle||'',video_id:b.dataset.videoId||''});const stageTitle=STAGE_LABELS[b.dataset.methodStage]||'对应阶段';toast(res.action==='removed'?'已撤销该条方法卡反馈':b.dataset.methodFb==='up'?`已记录「${stageTitle}」人工偏好 · 适用`:`已记录「${stageTitle}」人工偏好 · 不适用`);state=await api('/state');return showBoard();}if(b.dataset.homeStat){route='tasks';selected=null;taskGroup=b.dataset.homeStat;taskSearch='';taskSub='all';window.scrollTo(0,0);return render();}if(b.dataset.homeModule){const mod=b.dataset.homeModule;if(mod==='score')return window.__shixuDemo?.openEvalModal();if(mod==='needs')return document.querySelector('[data-new-product]')?.click();if(mod==='review'||mod==='ads'||mod==='shop'){route='diagnosis';selected=null;window.scrollTo(0,0);return render();}return workForm(null,{module:mod});}if(b.dataset.work||b.dataset.asset||b.dataset.route)$('#dialog').close();if(b.dataset.route){productId='';if(b.dataset.route==='business')Object.assign(businessView,{cloud:'',id:b.dataset.focusWork||selected||'',example:b.dataset.sample==='1',mode:'default'});if(b.dataset.route==='tasks'&&route==='home'){taskGroup='all';taskSearch='';}if(b.dataset.route==='diagnosis')Object.assign(reviewView,{tab:b.dataset.filter||'all',account:'',example:b.dataset.sample==='1'});if(b.dataset.route==='settings'&&b.dataset.section)settingsTab=b.dataset.section;if(b.dataset.route==='assistant')agentEntry=b.dataset.checkWork?{workId:b.dataset.checkWork}:b.hasAttribute('data-check-queue')?'queue':null;if(b.dataset.route==='library'&&route!=='library')category=search=methodFilter='';route=b.dataset.route;selected=null;window.scrollTo(0,0);return render();}if(b.dataset.work){route='tasks';selected=b.dataset.work;if(!b.closest('.resume'))delete viewingStageByWork[b.dataset.work];window.scrollTo(0,0);return render();}if(b.dataset.stepStage){
  const wid=b.dataset.workId||selected;
  if(state.works.find(x=>x.id===wid)?.module===b.dataset.stepStage)delete viewingStageByWork[wid];
  else viewingStageByWork[wid]=b.dataset.stepStage;
@@ -1109,7 +1124,7 @@ function filterInput(e){
 document.addEventListener('input',filterInput);
 document.addEventListener('compositionend',filterInput);
 document.addEventListener('change',e=>{const form=e.target.closest('#work-form');if(!form)return;if(e.target.name==='asset')form.querySelector('[data-chosen-count]').textContent='已选 '+form.querySelectorAll('[name=asset]:checked').length+' 份';if(e.target.name==='source_video_asset_id'){const frame=form.elements.last_frame_asset_id,frames=lastFrameAssets(e.target.value),selected=frames.some(a=>a.id===frame.value)?frame.value:'';frame.innerHTML=assetOptions(frames,selected,'请选择该视频的实际末帧');}if(['module','change_scope','source_video_asset_id'].includes(e.target.name))syncWorkScope();});
-document.addEventListener('submit',async e=>{const f=e.target;if(!['work-form','import-form','snapshot-form','asset-reject-form'].includes(f.id))return;e.preventDefault();const fd=new FormData(f),submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;try{if(f.id==='asset-reject-form'){const note=String(fd.get('note')||'').trim();if(note.length<8)throw Error('请填写至少8字的具体停用原因。');await api('/assets/'+encodeURIComponent(f.dataset.id)+'/reject','POST',{note});$('#dialog').close();await refresh();await preview(f.dataset.id);return toast('素材已停用，原文件和历史记录保留。');}if(f.id==='work-form'){const data=workPayload(f,fd);const w=f.dataset.id?await api('/works/'+f.dataset.id,'PATCH',data):await api('/works','POST',data);route='tasks';selected=w.id;toast('任务已保存。');}else if(f.id==='import-form'){const data=Object.fromEntries(fd);data.tags=String(data.tags||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean);delete data.file;const file=fd.get('file');if(file&&file.size){if(file.size>5*1024*1024)throw Error('上传文件请控制在5MB以内；较大文件可填写项目原路径。');const base64=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});await api('/upload','POST',{...data,name:file.name,base64});}else if(data.path)await api('/assets','POST',data);else if(data.content)await api('/notes','POST',data);else throw Error('请选择文件、填写原路径或保存笔记。');route='library';selected=null;category=search=methodFilter='';toast('已入库，原始证据和验证状态仍需核查。');}else if(f.id==='snapshot-form'){const saved=await api('/snapshots','POST',readSnapshot(fd));Object.assign(reviewView,{example:false,tab:'all',account:''});if(route==='assistant'||agentPanel.open)mountAssistant?.afterSave(saved);toast('数据快照已保存，缺失值保持未知。');}$('#dialog').close();await refresh();}catch(err){if(f.id==='snapshot-form')metricError(f,err);else toast(err.message);if(submit)submit.disabled=false;}});
+document.addEventListener('submit',async e=>{const f=e.target;if(!['work-form','import-form','snapshot-form','asset-reject-form'].includes(f.id))return;e.preventDefault();const fd=new FormData(f),submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;try{if(f.id==='asset-reject-form'){const note=String(fd.get('note')||'').trim();if(note.length<8)throw Error('请填写至少8字的具体停用原因。');await api('/assets/'+encodeURIComponent(f.dataset.id)+'/reject','POST',{note});$('#dialog').close();await refresh();await preview(f.dataset.id);return toast('素材已停用，原文件和历史记录保留。');}if(f.id==='work-form'){const data=workPayload(f,fd);const w=f.dataset.id?await api('/works/'+f.dataset.id,'PATCH',data):await api('/works','POST',data);route='tasks';selected=w.id;toast('任务已保存。');}else if(f.id==='import-form'){const data=Object.fromEntries(fd);data.tags=String(data.tags||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean);delete data.file;const file=fd.get('file');if(file&&file.size){if(file.size>5*1024*1024)throw Error('上传文件请控制在5MB以内；较大文件可填写项目原路径。');const base64=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});await api('/upload','POST',{...data,name:file.name,base64});}else if(data.path)await api('/assets','POST',data);else if(data.content)await api('/notes','POST',data);else throw Error('请选择文件、填写原路径或保存笔记。');route='library';selected=null;category=search=methodFilter='';toast('已入库，原始证据和验证状态仍需核查。');}else if(f.id==='snapshot-form'){const saved=businessView.cloud?await cloud.save('snapshot',readSnapshot(fd)):await api('/snapshots','POST',readSnapshot(fd));Object.assign(reviewView,{example:false,tab:'all',account:''});if(route==='assistant'||agentPanel.open)mountAssistant?.afterSave(saved);toast('数据快照已保存，缺失值保持未知。');}$('#dialog').close();await refresh();}catch(err){if(f.id==='snapshot-form')metricError(f,err);else toast(err.message);if(submit)submit.disabled=false;}});
 $('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog'))$('#dialog').close();});
 document.addEventListener('change', event => {
   if (!event.target.matches('#reference-source')) return;

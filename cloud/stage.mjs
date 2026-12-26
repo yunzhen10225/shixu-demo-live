@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {executeStage} from '../lib/engine.mjs';
 
 const model='google/gemini-3.5-flash-lite';
+const alternate='deepseek/deepseek-v4.1-flash:free';
 const clean=(s,n)=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):'';
 const id=x=>typeof x==='string'&&/^[\w.-]{6,125}$/.test(x)?x:undefined;
 
@@ -20,7 +21,7 @@ export function webSources(raw){
  return [...links.values()];
 }
 
-export async function runStage(payload,env,request=fetch){
+export async function runStage(payload,env,request=fetch,{reserve=false}={}){
  const start=Date.now(),receipt={id:randomUUID(),provider:'SandBase',model,status:'started',at:new Date().toISOString()};
  const post=async(path,input,ms)=>{
    const r=await request('https://api.sandbase.ai/v1/'+path,{
@@ -52,20 +53,34 @@ export async function runStage(payload,env,request=fetch){
    }else if(work.module==='script'){
      systemPrompt+='\n给出可以拍摄的探索稿。镜头描述用中文，口播和备选口播严格使用指定语言。只写实际可展示的动作，注意前后物品状态和时长。';
    }
-   const out=await post('chat/completions',{model,temperature:0.35,max_tokens:6500,
+   const generate=selected=>post('chat/completions',{model:selected,temperature:0.35,max_tokens:6500,
+     ...(selected===alternate&&{response_format:{type:'json_object'}}),
      messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]},155000);
+   let out;
+   if(!reserve){
+     try{out=await generate(model)}
+     catch(e){
+       if(![402,429,503].includes(e.status))throw e;
+       receipt.primary={model,status:e.status};
+     }
+   }
+   if(!out){
+     receipt.model=alternate;
+     warning=[warning,'主模型额度不足或繁忙，本次由 DeepSeek 备用模型生成。'].filter(Boolean).join(' ');
+     out=await generate(alternate);
+   }
    const u=out.usage||{},c=out.choices?.[0];
    receipt.upstream=id(out.id);
    receipt.tokens=Number.isSafeInteger(u.total_tokens)?u.total_tokens:undefined;
    receipt.input=u.prompt_tokens;receipt.output=u.completion_tokens;
    if(typeof u.cost==='number')receipt.cost=u.cost;
-   return {model,usage:u,text:c?.message?.content||'',sources,webSearchQueries,warning,
+   return {model:receipt.model,usage:u,text:c?.message?.content||'',sources,webSearchQueries,warning,
       finishReason:c?.finish_reason==='length'?'MAX_TOKENS':c?.finish_reason};
  };
  if(!env.SANDBASE_API_KEY)throw Object.assign(Error('config'),{reason:'云端尚未连接模型服务'});
  const data=await executeStage(payload,res,provider);
  receipt.status=res.code===200?'ok':'error';receipt.elapsedMs=Date.now()-start;
- if(res.code!==200||!data.structured){
+ if(res.code!==200||(!data.structured&&!data.answer&&!data.tool)){
    const reason=receipt.search&&receipt.search.status!=='ok'&&!receipt.upstream&&res.code===502?
      '检索未获得可核实资料，请补充商品链接与买家原话':
      (data.error||'没有取得完整的调研或脚本').replace(/。$/,'');

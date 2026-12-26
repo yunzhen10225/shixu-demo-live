@@ -1,3 +1,4 @@
+import {cloudPanel} from './cloud-business.js';
 import {diagnoseSamples} from './business-engine.js';
 import {comparePair} from './business-experiment.js';
 import {sessionDiagnosis,alignedDiagnosis,current,sessions,metrics,tests,variables,channels,decisions,measure,describeGoal,num,amount,candidateRows,prettyPlan} from './business.js';
@@ -31,7 +32,7 @@ export function businessLink(state,work) {
   return jump(work.id,esc(metrics[s.goal.metric])+' · '+(d.value==null?'待补数据':esc(amount(s.goal,d.value))+' / '+esc(amount(s.goal,s.goal.target))));
 }
 
-export function goalForm(g){
+export function goalForm(g,cloud=false){
   const today=new Date(), month=new Date(today);
   month.setDate(today.getDate()+29);
   const v=g||{metric:'orders',start:isoDate(today),end:isoDate(month),traffic:'all',currency:'USD'};
@@ -44,7 +45,7 @@ export function goalForm(g){
     <div data-goal-extra="share">${field('marketUnits','同期市场订单量',v.marketUnits,'number','min="1" placeholder="请按同一市场和周期填写"')}</div>
     <p class="hint" id="goal-help"></p>
     ${text('note','决策背景与数据来源（选填）',v.note,false)}
-    <p class="hint">按本机时区统计发布日。目标方向和已锁定的实验文案会用于后续生成，预算、成本和备注只保存在此浏览器。${g?'修改会建立新版本，原目标和实验仍可查阅。':''}</p>
+    <p class="hint">${cloud?'按北京时间统计发布日，记录保存在这件云端作品中。':'按本机时区统计发布日。目标方向和已锁定的实验文案会用于后续生成，预算、成本和备注只保存在此浏览器。'}${g?'修改会建立新版本，原目标和实验仍可查阅。':''}</p>
     ${footer(g?'保存新版本':'保存目标')}</form>`;
 }
 function syncGoal(form){
@@ -176,20 +177,22 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     const state=getState(),w=live();
     if(view.example)return pageTitle('经营目标与实验','<button class="btn" data-route="business">返回我的目标</button>','案例回放')+demoPage(view.mode);
     const picker=w?`<select class="pick" id="biz-work" aria-label="选择作品">${personal(state).map(item=>option(item.id,item.title,w.id)).join('')}</select>`:'';
-    const head=pageTitle('经营目标与实验',picker+demoButton,'按作品跟踪 · 保存在当前浏览器');
+    const head=view.cloud?pageTitle('经营目标与实验',`<a class="btn" href="?view=business">切换作品</a>`,'云端同步 · 仅本人可见'):
+      pageTitle('经营目标与实验',picker+demoButton,'按作品跟踪 · 保存在当前浏览器')+'<div class="pf" data-cloud-links></div>';
+    const panel=view.cloud?cloudPanel(state):'';
     if(!w)return head+`<section class="surface biz biz-intro"><h2>先选一个要验证的新品</h2><p>新建产品后，设定目标、查看经营诊断，再锁定一轮对照实验。已有示例不会混入你的数据。</p><div class="actions">${start}</div></section>`;
     view.id=w.id;
     const s=current(state,w.id);
-    const back=`<button class="btn small" data-work="${esc(w.id)}">打开作品</button>`;
+    const back=view.cloud?`<a class="btn small" href="?view=assistant&product=${esc(w.id)}">返回云端作品</a>`:`<button class="btn small" data-work="${esc(w.id)}">打开作品</button>`;
     const bench=`<div class="between biz-top"><h2>${esc(w.title)} <small>${esc(w.platform)}</small></h2>
-     <div class="actions">${back}<button class="btn small" data-desk="trace" data-owner="${esc(w.id)}">过程与归因</button>${s?button('goal','调整目标'):''}</div></div>`;
+     <div class="actions">${back}${view.cloud?'<a class="small-link" href="#cloud-records">视频数据与归因</a>':`<button class="btn small" data-desk="trace" data-owner="${esc(w.id)}">过程与归因</button>`}${s?button('goal','调整目标'):''}</div></div>`;
     if(!s)return head+`<section class="surface biz biz-intro">${bench}<h3>这轮最想改善哪个指标？</h3>
-      <p>先选一个主目标。即使还没发布，也可以提前定好 A、B 两版的比较方法。</p>${button('goal','设定经营目标',true)}</section>`;
+      <p>先选一个主目标。即使还没发布，也可以提前定好 A、B 两版的比较方法。</p>${button('goal','设定经营目标',true)}</section>`+panel;
     const d=sessionDiagnosis(state,s),p=s.plans[0],active=p&&!p.closed,rows=candidateRows(state,s,d);
     const script=state.results.find(r=>r.module==='script'&&r.workId===w.id&&!r.failed&&!r.stale);
     const data=active&&p.scripts?'':script?button('record','记录发布数据'):'';
     const pairReady=active&&(p.scripts?['a','b'].every(k=>rows.some(r=>r.script.id===p.scripts[k])):rows.length>=2);
-    const reportActions=button('diagnose','保存诊断')+'<button class="btn small" data-ask-agent>追问拾序</button>';
+    const reportActions=button('diagnose','保存诊断')+(view.cloud?'':'<button class="btn small" data-ask-agent>追问拾序</button>');
     const c=active&&p.aId?measure(state,s,p,d):null;
     return head+`<div class="biz stack">${bench}
       <div class="biz-columns">${score(s.goal,d)}${insight(d,reportActions)}</div>
@@ -199,10 +202,10 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
       ${c?`<p>${['a','b'].map(k=>k.toUpperCase()+' · '+esc(p.pairs[0].records[k==='a'?0:1].video_id)).join('　　 ')}</p>${compareView(p,c)}`:''}
       ${active&&!c?`<p>${pairReady?'请核对 A、B 两组实际使用的成片。':!script&&!p.scripts?'可从作品生成脚本，也可以将现有正文和锁定的两组方案组合成执行稿。':'请录入两组独立视频，发布满 72 小时后再比较。'}</p>`:''}
       <div class="actions">${active&&!p.scripts&&!p.pairs.length?button('scripts','组合两版执行稿',!script):''}${pairReady?button('bind',p.aId?'重新核对两组':'选择 A / B 视频',!c):''}${data}
-        <button class="small-link" data-route="diagnosis">查看发布记录</button></div></section>
+        ${view.cloud?'<a class="small-link" href="#cloud-records">查看发布记录</a>':'<button class="small-link" data-route="diagnosis">查看发布记录</button>'}</div></section>
       <details class="surface"><summary>本轮数据依据 · ${rows.length} 条</summary><p>按发布时间筛选，每条视频取满 72 小时后的首份合格记录。广告费只反映这些记录，不代表账户实时消耗。</p>
       ${rows.map(({snap:r,script})=>`<p>${esc(r.video_id)} · v${esc(script.revision)} · ${esc(r.account)} · ${esc(r.traffic_source)} · 采集于 ${stamp(r.captured_at)}<br>播放 ${num(r.views)}　点击 ${num(r.product_clicks)}　归因订单 ${num(r.orders)}　成交额 ${num(r.gmv)}　广告费 ${num(r.ad_cost)} ${esc(r.currency||'未标币种')}</p>`).join('')}</details>
-      ${historyView(state,w.id)}</div>`;
+      ${panel}${historyView(state,w.id)}</div>`;
   }
   document.addEventListener('change',e=>{
     if(e.target.id==='biz-work'){view.id=e.target.value;render()}
@@ -242,7 +245,7 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     }
     const title={scripts:'组合两版执行稿',goal:'设定经营目标',plan:'制定单变量实验',bind:'核对两组发布视频',close:'结束本轮实验'}[key];
     if(!title)return;
-    modal(title,key==='scripts'?scriptsForm(p):key==='goal'?goalForm(s?.goal):key==='plan'?planForm(d):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p));
+    modal(title,key==='scripts'?scriptsForm(p):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p));
     const form=document.querySelector('#dialog [data-business-form]');
     if(key==='goal')syncGoal(form);
     form.onsubmit=async ev=>{
