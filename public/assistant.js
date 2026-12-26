@@ -1,4 +1,5 @@
 import {businessReply,businessAsk} from './business-view.js';
+import {describeSpecs} from './delivery.js';
 import {parseProductRequest} from './product-brief.js';
 import {queueHtml,cloudRequest,projectUrl,signIn,mountProducts} from './product-agent.js';
 import {parseBrief,tasks,excerpt,intent} from './brief.js';
@@ -49,7 +50,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
     `<div class="fa-ask">${esc(command.text)}</div><section class="fa-card"><h3>接下来可以在这里操作</h3><div class="actions">${workspaceButton(command.key)}</div></section>`:
     draft?
     `<section class="fa-card"><div class="between"><h3>${esc(tasks[draft.module]||'新品调研与脚本')} · 待确认</h3><button class="small-link" id="fa-edit">修改要求</button></div>
-      <p>${esc(draft.brief)}</p><small>${esc(draft.market)} · ${esc(draft.platform)} ${['product','script'].includes(draft.module)?' · '+draft.creative_requirements.max_duration_seconds+' 秒':''}</small>
+      <p>${esc(draft.brief)}</p><small>${esc(draft.market)} · ${esc(draft.platform)} ${draft.module==='product'?' · '+describeSpecs(draft.creative_requirements):draft.module==='script'?' · 最长 '+draft.creative_requirements.max_duration_seconds+' 秒':''}</small>
       <div class="between"><small>${draft.module==='product'?'云端保存 · 检索 1 次，调研和写稿各生成 1 次，主模型受限时改用 Cloudflare AI':price==null?'确认后调用一次文字模型。':'本次占用 '+price+' 点'}</small><button type="button" class="btn primary" id="fa-submit" ${running?'disabled':''}>确认并运行</button></div></section>`:
     w?`<div class="fa-ask">${esc(w.brief)}</div>
       <section class="fa-card"><div class="between"><h3>${esc(tasks[w.module]||'作品')} · ${w.status==='running'?'正在生成':r?.failed?'未完成':r?'已返回':'已保存'}</h3>

@@ -60,6 +60,21 @@ export function comparePair(plan,snapA,snapB) {
     ['两组相差不足 '+minLift+' 个百分点，不能据此认定两种方案等效。'],
     '保持原方案，检查假设后再安排下一轮。',values);
   const winner=delta>0?'b':'a';
+  const lead=winner==='a'?snapA:snapB,other=lead===snapA?snapB:snapA;
+  // Compare downstream rates on the same denominator. Unequal reach can reverse
+  // the ordering of counts without any change to post-click behaviour.
+  const risks=[],missing=[];
+  for(const [field,label] of metric==='retention_3s'?[['product_clicks','商品点击率'],['orders','每千次播放归因订单']]:
+    metric==='ctr'?[['orders','每千次播放归因订单']]:[]){
+    if(!count(lead[field])||!count(other[field])){missing.push(label);continue}
+    if(lead[field]*other.views<other[field]*lead.views)risks.push(label);
+  }
+  if(risks.length)return result('directional',winner.toUpperCase()+' 组主指标较高，但'+risks.join('、')+'较低',
+    ['主指标与后续表现方向不一致。只有一对视频，暂不能归因。',...missing.map(k=>k+'待补数据。')],
+    '先核对流量人群与商品承接，暂缓放大。',{...values,guard:'conflict'},winner);
+  if(missing.length)return result('directional',winner.toUpperCase()+' 组主指标较高，经营效果待核实',
+    ['只有一对视频，时段、人群和推荐分发都可能影响结果。'],
+    '先补齐'+missing.join('、')+'，再决定是否复测。',{...values,guard:'unknown'},winner);
   return result('directional',winner.toUpperCase()+' 组较高，建议复测',
     ['差异达到 '+minLift+' 个百分点。仅有一对视频，无法排除时段、人群和推荐分发等因素。'],
     '在相近的投放条件下交换发布时间，重复测试同一变量。',values,winner);

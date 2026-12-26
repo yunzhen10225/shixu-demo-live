@@ -1,3 +1,4 @@
+import {durationFor,requirementsFor} from './delivery-check.js';
 // Both the workspace and Feishu preview these same fields before starting a product.
 const markets = [
   [/美国|美区|\bUSA?\b/i, '美国'], [/英国|英区|\bUK\b/i, '英国'],
@@ -59,8 +60,8 @@ export function parseProductRequest(text) {
   const market = findOption(input.match(/(?:市场(?!调研|研究)|面向)\s*:?\s*([^,。;\n]+)/)?.[1] || input, markets) || '美国';
   const platform = findOption(input.match(/平台\s*:?\s*[^,。;\n]+/)?.[0] || input, platforms) || 'TikTok';
   const language = findOption(input, languages) || ({日本:'ja-JP', 韩国:'ko-KR', 中国大陆:'zh-CN'})[market] || 'en-US';
-  const duration = Number(input.match(/(?<![\w.-])(\d+)\s*(?:秒|s(?:ec(?:onds?)?)?\b(?![.-]\w))/i)?.[1] || 15);
+  const duration = durationFor(input) ?? 15;
   const wpm = Number(input.match(/(\d+)\s*(?:wpm\b|词\s*\/\s*分)/i)?.[1] || 180);
   if (duration < 1 || duration > 180 || wpm < 60 || wpm > 220) return null;
-  return {title, brief:text, market, platform, creative_requirements:{language, max_duration_seconds:duration, max_wpm:wpm}};
+  return {title, brief:text, market, platform, creative_requirements:{language, max_duration_seconds:duration, max_wpm:wpm,...requirementsFor(input)}};
 }

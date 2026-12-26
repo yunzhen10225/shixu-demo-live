@@ -99,7 +99,10 @@ test('飞书确认、云端调研与脚本、网页改稿共用一件作品，�
   assert.equal(item.phase,'done');
   assert.deepEqual(item.drafts[0].basis,[item.research.id]);
   assert.equal(page.ops.results(id).length,1);
-  assert.equal(page.ops.work(id).status,'ready');
+  // This fixture supplies only a three-second fragment of the requested 15s.
+  assert.equal(page.ops.work(id).status,'waiting_user');
+  assert.equal(item.next.kind,'repair');
+  assert.match(item.drafts[0].check.errors.join(' '),/15 秒/);
   assert.doesNotMatch(JSON.stringify(item),/ou_fixture|msg-card-|actorKey|requestKey/);
   const edit={id,via:'workbench',requestId:'web-edit-1',version:1,change:'首句改短'};
   await page.products.revise(edit).done;
@@ -137,4 +140,68 @@ test('调研完成后进程中断，新实例恢复时保留原证据，仅在�
   assert.deepEqual(calls.map(c=>c.work.module),['script']);
   assert.equal(done.phase,'done');
   assert.deepEqual(done.drafts[0].basis,[before.research.id]);
+});
+
+test('同一脚本的飞书修正、网页版判断、撤回和旧卡保护均可跨会话复用',async t=>{
+  const {open}=memory(t);
+  const {ops,ledger}=open();
+  const cards=[],calls=[];
+  const draft={kind:'script',hook_line:'Want a bowl?',duration_seconds:15,
+    hook_ab_variants:[{hook_line:'Water break?'}],
+    shots:['Want a bowl?','Watch this.','It opens.','Check the rim.','Choose your size.'].map((voiceover,i)=>({
+      visual:'展示实物',time_range:(3*i)+'–'+(3*i+3)+'s',voiceover}))};
+  const stage=async input=>{
+    calls.push(input);
+    if(input.work.module==='needs')return research;
+    return {report:'待核对',structured:calls.length===2?{...draft,duration_seconds:9,shots:draft.shots.slice(0,3)}:draft};
+  };
+  const flow=createProductFlow(ops,{stage});
+  const initial=await flow.begin({...request,text:request.text+'，两版只改首句'}).done;
+  assert.equal(initial.next.kind,'repair');
+  const id=initial.id;
+  const client=createPersonalAgent({owner,ledger,products:flow,send:async({card})=>{cards.push(card);return 'card-test-'+cards.length}});
+  await client.handle({type:'im.message.receive_v1',chat_type:'p2p',sender_type:'user',sender_id:owner,
+    message_type:'text',content:'查看新品',message_id:'msg-read-1'});
+  const submit=(n,question)=>client.handle({type:'card.action.trigger',operator_id:owner,host:'im_message',
+    message_id:'card-test-'+n,action_tag:'button',action_name:'shixu_personal',
+    form_value:{question},action_value:cards[n-1].body.elements.at(-1).elements.at(-1).behaviors[0].value});
+  assert.match(JSON.stringify(cards[0]),/分镜共 9 秒/);
+  await submit(1,'修正问题');
+  assert.equal(calls.length,3);
+  assert.match(calls.at(-1).work.brief,/9 秒/);
+  const updated=flow.get(id);
+  assert.equal(updated.drafts.length,2);
+  assert.equal(updated.drafts[0].check.ok,false);
+  assert.equal(updated.drafts[1].check.ok,true);
+  assert.ok(updated.drafts[1].changes.includes('第 4 镜新增'));
+  assert.equal(updated.next.kind,'review');
+  assert.match(JSON.stringify(cards.at(-1)),/Water break/);
+  const latestCard=cards.length;
+  await submit(latestCard,'待验证假设：试验先展示碗沿的开头');
+  await submit(latestCard,'待验证假设：重复操作');
+  const fresh=createProductFlow(open().ops,{stage});
+  const entry=fresh.get(id).notes[0];
+  assert.equal(entry.via,'feishu');
+  assert.equal(entry.kind,'hypothesis');
+  assert.equal(entry.previous,initial.drafts[0].id);
+  assert.equal(entry.draftId,updated.drafts[1].id);
+  assert.equal(fresh.get(id).notes.length,1);
+  assert.equal(calls.length,3);
+  const other=await fresh.begin({...request,requestId:'second-product'}).done;
+  assert.equal(other.suggestions[0].id,id);
+  assert.doesNotMatch(JSON.stringify(calls),/试验先展示/);
+  const staleCard=cards.length;
+  const act={id,version:2,requestId:'note-workbench',via:'workbench',kind:'withdraw',sourceId:entry.id};
+  assert.throws(()=>fresh.note({...act,version:1}),/版本/);
+  fresh.note(act);
+  fresh.note(act);
+  assert.equal(flow.get(other.id).suggestions.length,0);
+  assert.equal(flow.get(id).notes.length,2);
+  await submit(staleCard,'个人偏好：旧卡不能覆盖新决定');
+  assert.equal(flow.get(id).notes.length,2);
+  assert.match(JSON.stringify(cards.at(-1)),/判断未保存/);
+  const once={...act,kind:'once',sourceId:fresh.get(id).notes.at(-1).id,reason:'只用于本件',requestId:'note-once'};
+  fresh.note(once);
+  assert.equal(flow.get(other.id).suggestions.length,0);
+  assert.equal(calls.length,5);
 });

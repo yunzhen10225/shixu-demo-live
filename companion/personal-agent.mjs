@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {parseProductRequest} from '../public/product-brief.js';
+import {describeSpecs,noteKinds} from '../public/delivery.js';
 import {productLink} from './product-workflow.mjs';
 import {intent,parseBrief,tasks} from '../public/brief.js';
 
@@ -11,6 +12,22 @@ const name='shixu_personal';
 const ttl=30*60*1000;
 const id=(...values)=>createHash('sha256').update(JSON.stringify(values)).digest('hex').slice(0,40);
 const linkTo=item=>({tag:'markdown',content:'[打开云端工作台 · 查看全过程]('+productLink(item.id)+')'});
+function guidance(item){
+  const draft=item.drafts.at(-1),check=draft?.check,next=item.next;
+  const lines=[];
+  if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(draft.requirements||item.creative_requirements)+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
+  if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
+  if(draft?.changes?.length)lines.push('本次变化 · '+draft.changes.join('，').slice(0,250));
+  const note=item.notes?.at(-1);
+  if(note&&noteKinds[note.kind])lines.push('第 '+note.version+' 版 · '+noteKinds[note.kind]+' · '+note.reason);
+  if(item.phase==='done'){
+    lines.push('输入「改稿：具体要求」生成新版。记录判断可用「仅本次：原因」「个人偏好：原因」或「待验证假设：原因」，不消耗模型额度。');
+    if(note&&noteKinds[note.kind])lines.push('输入「撤回经验」停止引用。');
+    const n=item.suggestions?.[0];
+    if(n)lines.push('同市场参考 · '+n.title+'（'+noteKinds[n.kind]+'）'+n.reason+'。不自动采用。');
+  }
+  return lines;
+}
 const shortcuts=['查看任务','只看草稿','只看待确认'];
 const inputCard=(heading,lines,token,button,placeholder,required)=>{
   function action(label,extra={},style='default'){
@@ -87,12 +104,12 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
       token,question?'确认提交':again?'继续提问':'发给拾序',again?'输入你的追问':'输入问题，比如这条视频怎么复盘？',!question);
     if(item){
       card.body.elements.splice(-2,1,linkTo(item));
-      card.body.elements.at(-1).elements.at(-1).text=plain(item.error?'继续任务':'提交改稿');
-      card.body.elements.at(-1).elements[0].placeholder=plain(item.error?'输入「继续」':'改稿：比如让开头更直接');
+      card.body.elements.at(-1).elements.at(-1).text=plain(item.error?'继续任务':'提交操作');
+      card.body.elements.at(-1).elements[0].placeholder=plain(item.error?'输入「继续」':'改稿：… 或 仅本次：…');
     }
     const messageId=await send({owner,card,uuid:id(thread,round,token)});
     if(!valid(messageId))throw Error('飞书没有返回卡片编号。');
-    ledger.issue({owner,messageId,token,context:{thread,round,question,workId:item?.id,version:item?.drafts.length},expiresAt:clock()+ttl});
+    ledger.issue({owner,messageId,token,context:{thread,round,question,workId:item?.id,version:item?.drafts.length,sourceId:item?.notes?.at(-1)?.id||''},expiresAt:clock()+ttl});
     log(thread,'飞书已接收卡片',{messageId,round,heading});
     return {messageId,thread,round};
   }
@@ -109,12 +126,12 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
         const found=products.list().filter(p=>!p.stale)[0];
         if(!found)return offer(thread,1,'最近新品',['还没有新品。输入「新品：」加产品名试试。']);
         const item=products.get(found.id);
-        return offer(thread,1,'最近新品',[item.title,...(readBusiness?.(item.id)||[]),item.error||(item.phase==='done'?'脚本第 '+item.drafts.length+' 版 · '+(item.drafts.at(-1)?.structured?.hook_line||'已保存'):'工作台正在处理。'),
-          item.error?'在此卡片输入「继续」，由云端工作台接着执行。':'输入「改稿：」和修改要求可以在原作品中生成新版。'],'',true,item);
+        return offer(thread,1,'最近新品',[item.title,...guidance(item),...(readBusiness?.(item.id)||[]),item.error||(item.phase==='done'?'脚本第 '+item.drafts.length+' 版 · '+(item.drafts.at(-1)?.structured?.hook_line||'已保存'):'工作台正在处理。'),
+          item.error?'在此卡片输入「继续」，由云端工作台接着执行。':''],'',true,item);
       }
       const parsed=products&&parseProductRequest(ask);
       if(parsed)return offer(thread,1,'新品 · 确认计划',[
-        parsed.title,parsed.market+' · '+parsed.platform+' · '+parsed.creative_requirements.max_duration_seconds+' 秒',
+        parsed.title,parsed.market+' · '+parsed.platform+' · '+describeSpecs(parsed.creative_requirements),
         '调研买家需求 → 写分镜脚本 → 保存到同一件作品。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。只生成探索稿。',ask
       ],ask);
       return offer(thread,1,ask?'核对问题':'新对话',[ask||'试试「新品：产品名，面向美国 TikTok，调研后写 15 秒英文脚本」。'],ask);
@@ -140,25 +157,39 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     }
     const product=products&&parseProductRequest(question);
     if(product&&!context.question)return offer(thread,round,'新品 · 确认计划',[
-      product.title,product.market+' · '+product.platform+' · '+product.creative_requirements.max_duration_seconds+' 秒',
+      product.title,product.market+' · '+product.platform+' · '+describeSpecs(product.creative_requirements),
       '工作台会保存原始要求、调研依据和脚本探索稿。检索 1 次，调研和写稿各生成 1 次。主模型限额或繁忙时改用 Cloudflare AI，按实际用量计费。'
     ],question);
     if(product||context.workId&&products){
       const edit=!product&&question.match(/^(?:改稿|修改脚本|重写脚本)[：:\s]+([\s\S]+)/);
       const resume=!product&&/^继续(执行|任务)?[。！]?$/.test(question);
-      if(!product&&!edit&&!resume&&context.workId){
+      const repair=!product&&context.workId&&/^修正问题[。！]?$/.test(question);
+      const remember=!product&&context.workId&&question.match(/^(仅本次|个人偏好|待验证假设)[：:]\s*([\s\S]{1,360})$/);
+      if(!product&&context.workId&&(remember||question==='撤回经验')){
+        const kind=remember?({'仅本次':'once','个人偏好':'preference','待验证假设':'hypothesis'})[remember[1]]:'withdraw';
+        let saved;
+        try{
+          saved=products.note({via:'feishu',requestId:event.messageId,actor:owner,id:context.workId,version:context.version,
+            kind,reason:remember?.[2],sourceId:context.sourceId});
+        }catch{
+          const latest=products.get(context.workId);
+          return offer(thread,round,'判断未保存',['记录或版本有变化，请核对最新一版后提交。'],'',true,latest);
+        }
+        return offer(thread,round+1,remember?'判断已保存':'判断已撤回',[saved.title,...guidance(saved)],'',true,saved);
+      }
+      if(!product&&!edit&&!resume&&!repair&&context.workId){
         const item=products.get(context.workId);
-        if(item)return offer(thread,round,'请核对操作',[item.title,item.error?'请在下方输入「继续」。':'修改脚本请以「改稿：」开头，普通问题可以直接发私聊。','本次没有调用模型。'],'',true,item);
+        if(item)return offer(thread,round,'请核对操作',[item.title,...guidance(item),item.error?'请在下方输入「继续」。':'修改脚本请以「改稿：」开头，普通问题可以直接发私聊。','本次没有调用模型。'],'',true,item);
       }
       const info={via:'feishu',thread,requestId:event.messageId,actor:owner};
-      if(product||edit||resume){
+      if(product||edit||resume||repair){
         const relay=async(which,item)=>{
           if(which==='result'){
             const draft=item.drafts.at(-1);
             const lines=item.error?[item.title,item.error,'输入「继续」可以从未完成的步骤接着执行。']:[
-              item.title+' · '+item.creative_requirements.max_duration_seconds+' 秒 · 探索稿',
+              item.title+' · 探索稿',...guidance(item),
               ...draft.structured.shots.slice(0,10).map(s=>[s.time_range,s.visual,s.voiceover].filter(Boolean).join('  ').slice(0,350)),
-              '输入「改稿：」加要求，沿用同一份调研。'
+              draft.check?.alternative?'备选首句 · '+draft.check.alternative:''
             ];
             const response=await offer(thread,round+1,item.error?'任务未完成':'脚本第 '+item.drafts.length+' 版',lines,'',true,item);
             return response.messageId;
@@ -176,7 +207,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
         };
         try{
           const job=product?products.begin({...info,text:question},relay):
-            products.revise({...info,id:context.workId,version:context.version,change:edit?.[1]||''},relay);
+            products.revise({...info,id:context.workId,version:context.version,repair:!!repair,change:edit?.[1]||''},relay);
           log(thread,'工作台已接手',{workId:job.item.id,messageId:event.messageId,round});
           await job.done;
           return null;

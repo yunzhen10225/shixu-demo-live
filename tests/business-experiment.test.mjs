@@ -93,3 +93,17 @@ test('事后建计划、未确认单变量时能查看数值但没有胜负结�
     assert.match(r.headline,/回看/);
   }
 });
+
+test('留存与下游指标相反时先核对，缺失不填零，按比例比较',()=>{
+  const p={...fields,metric:'retention_3s'};
+  const left={views:1000,retention_3s:30,product_clicks:50,orders:2};
+  const right={views:1000,retention_3s:35,product_clicks:20,orders:1};
+  const conflict=comparePair(p,left,right);
+  assert.equal(conflict.guard,'conflict');
+  assert.match(conflict.headline,/商品点击率/);
+  assert.match(conflict.next,/暂缓放大/);
+  assert.equal(comparePair(p,right,left).guard,'conflict');
+  assert.equal(comparePair(p,left,{...right,product_clicks:60,orders:null}).guard,'unknown');
+  assert.equal(comparePair(p,{...left,views:3000},{...right,product_clicks:25}).guard,undefined);
+  assert.equal(comparePair(p,left,{...right,views:20}).status,'insufficient');
+});

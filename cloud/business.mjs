@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {businessAction,creativeGoal,describeGoal} from '../public/business.js';
+import {businessAction,creativeGoal,describeGoal,sessionDiagnosis} from '../public/business.js';
 import {snapshot} from '../public/flow.js';
 import {parseMetrics} from '../public/metric-input.js';
 import {demo} from '../public/attribution.js';
@@ -141,5 +141,17 @@ export function businessContext(ops,id){
   if(plan&&!plan.closed)summary.push('实验中 · '+plan.hypothesis);
   summary.push('本次发布记录 '+doc.snapshots.length+' 条，历史参考 '+refs.length+' 条。');
   if(refs.length)summary.push('最近保存的历史参考 · '+refs[0].platform+' '+refs[0].video_id+'，播放 '+refs[0].views+'，不计入本轮。');
-  return {summary,brief:creativeGoal(doc,id),goalId:s?.id,planId:!plan?.closed?plan?.id:undefined};
+  const active=plan&&!plan.closed?plan:null;
+  const opening=active?.variable==='opening'?{variable:'opening',a:active.a,b:active.b,id:active.id}:undefined;
+  let next;
+  if(s&&doc.snapshots.length){
+    const {state}=read(ops,id);
+    const d=sessionDiagnosis(state,s);
+    next={kind:'business',label:d.headline,detail:d.next};
+  }else if(active?.scripts){
+    next={kind:'business',label:'核对两组执行稿',detail:'逐镜核实实物证据，确认只改了计划变量。发布后分别关联视频，满 72 小时再比较。'};
+  }else if(active){
+    next={kind:'business',label:'核对实验变量',detail:'核实卖点和实拍条件后，在经营目标中组合两版执行稿。'};
+  }
+  return {summary,brief:creativeGoal(doc,id),goalId:s?.id,planId:active?.id,opening,next,updated:doc.updated_at};
 }

@@ -1,4 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {advice,draftCheck,diffDraft,specs,writingGuide,noteKinds} from '../public/delivery.js';
 import {parseProductRequest} from '../public/product-brief.js';
 
 const iso=()=>new Date().toISOString();
@@ -19,6 +20,8 @@ export function stagePayload(item,kind,change=''){
   const previous_results=[];
   if(kind==='script'){
     if(!prior?.id||prior.workId!==id||!prior.structured)throw Error('缺少本作品的调研，不能写脚本。');
+    work.creative_requirements=specs(item);
+    work.brief+='\n'+writingGuide(item);
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
@@ -48,7 +51,7 @@ function projectView(value){
 export function productSummary(item){
   return {id:item.id,title:item.title,phase:item.phase,market:item.market,platform:item.platform,
     via:item.via,created_at:item.created_at,updated_at:item.updated_at,number:item.drafts.length,
-    stale:!!item.stale,error:item.error};
+    stale:!!item.stale,error:item.error,next:item.next};
 }
 
 // The work record owns the entire chain. The research is an ordinary needs result.
@@ -66,11 +69,50 @@ export function createProductFlow(ops,{stage,businessContext}){
     ops.save('product_run',item);
     ops.audit('agent.product',{workId:item.id,label,source:who,revision:item.revision});
   }
+  function present(item,full=false){
+    const value=projectView({...item,stale:!current(item)});
+    const ctx=value.stale?null:businessContext?.(item.id);
+    value.drafts=item.drafts.map((d,i)=>!full&&i!==item.drafts.length-1?d:
+      {...d,check:draftCheck(item,d),changes:diffDraft(item.drafts[i-1]?.structured,d.structured)});
+    value.businessAt=ctx?.updated;
+    value.next=advice(value,ctx);
+    if(full){
+      value.suggestions=ops.all('product_run').filter(p=>p.id!==item.id&&p.market===item.market&&p.platform===item.platform&&
+        p.creative_requirements?.language===item.creative_requirements?.language&&p.notes?.length&&current(p))
+        .flatMap(p=>{
+          const n=p.notes.at(-1);
+          return n.version===p.drafts.length&&['hypothesis','preference'].includes(n.kind)?
+            [{id:p.id,title:p.title,version:n.version,reason:n.reason,kind:n.kind,at:n.at}]:[];
+        }).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,3);
+    }
+    return value;
+  }
   function get(id){
     const item=read(id);
-    return item?projectView({...item,stale:!current(item)}):null;
+    return item?present(item,true):null;
   }
-  function list(){return ops.all('product_run').map(item=>productSummary({...item,stale:!current(item)}))}
+  function list(){return ops.all('product_run').map(item=>productSummary(present(item)))}
+  function note({id,version,via,requestId,kind,reason,actor,sourceId}){
+    const item=read(id),why=asText(reason);
+    if(!item||!current(item)||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请打开当前作品。');
+    if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return get(id);
+    if(active.has(id)||item.phase!=='done'||version!==item.drafts.length||!version)throw Error('版本已变化，请打开最新一版。');
+    const d=item.drafts.at(-1),prev=item.drafts.at(-2),prior=item.notes?.at(-1);
+    if(sourceId!==(prior?.id||''))throw Error('记录已变化，请刷新。');
+    if(kind==='withdraw'){
+      if(!prior||prior.kind==='withdraw')throw Error('没有可撤回的判断。');
+    }else if(!Object.hasOwn(noteKinds,kind)||!why||why.length>360)throw Error('请写下判断原因，最多 360 字。');
+    const entry={id:randomUUID(),version,at:iso(),kind,via,reason:kind==='withdraw'?'':why,
+      draftId:d.id,previous:prev?.id,source:item.research.id,replaces:prior?.id,
+      before:prev?.structured?.shots?.[0]?.voiceover||'',after:d.structured.shots?.[0]?.voiceover||'',
+      changes:diffDraft(prev?.structured,d.structured)};
+    (item.notes??=[]).push(entry);
+    log(item,sourceName(via),kind==='withdraw'?'撤回判断':'记录判断 · '+noteKinds[kind],
+      '第 '+version+' 版 · '+(entry.reason||'停止引用上条判断，原记录保留。'),
+      {msg:requestId,actorKey:actor?hash(actor):undefined,resultId:d.id,basis:[entry.source,prev?.id].filter(Boolean),decisionId:entry.id});
+    return get(id);
+  }
+
   function begin({text,via,requestId,thread,actor},notify){
     const parsed=typeof text==='string'&&text.length<=1800&&parseProductRequest(text);
     if(!parsed||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请提供新品名称、市场和任务要求。');
@@ -84,13 +126,20 @@ export function createProductFlow(ops,{stage,businessContext}){
     log(item,sourceName(via),'提交新品',parsed.brief,{msg:requestId,actorKey:actor?hash(actor):undefined});
     return launch(item,notify);
   }
-  function revise({id,change='',via,version,requestId,actor},notify){
+  function revise({id,change='',via,version,requestId,actor,repair=false},notify){
     const item=read(id);
     if(!item||!current(item))throw Error('作品或调研已更新，请在原作品中核对。');
     if(!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请从原作品继续。');
     if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return {item:get(id),done:active.get(id)||Promise.resolve(get(id)),duplicate:true};
     if(active.has(id)||!['done','error'].includes(item.phase)||item.drafts.length!==version)throw Error('任务状态已变化，请刷新后再操作。');
     change=asText(change);
+    if(repair){
+      const draft=item.drafts.at(-1);
+      if(item.phase!=='done'||!draft)throw Error('等待当前版本完成。');
+      const check=draftCheck(item,draft);
+      if(check.ok)throw Error('此版没有可修正的格式问题。');
+      change=('仅修正以下检查发现的问题，其余分镜、商品证据与对照条件保持不变。'+check.errors.join('；')).slice(0,1000);
+    }
     if(item.phase==='done'&&(!change||change.length>1000))throw Error('请用 1 至 1000 字描述修改要求。');
     if(item.phase==='error'&&!change)change=item.lastChange||'';
     item.phase=item.research?'script':'needs';
@@ -140,16 +189,24 @@ export function createProductFlow(ops,{stage,businessContext}){
           item.research=ops.save('result',result);
           item.phase='script';
         }else{
-          item.drafts.push({...result,status:'draft',exploratory:true,version:item.drafts.length+1,change});
+          const draft={...result,status:'draft',exploratory:true,version:item.drafts.length+1,change,
+            requirements:specs(item),plan:context?.opening};
+          const check=draftCheck(item,draft);
+          draft.checked={seconds:check.seconds,errors:check.errors,warnings:check.warnings};
+          item.drafts.push(draft);
           item.phase='done';
         }
         log(item,'模型',kind==='needs'?'调研已保存':'脚本第 '+item.drafts.length+' 版已保存',
-          kind==='needs'?(result.structured.stage0_verdict?.decision||'待核实'):'探索稿，尚未进行人工验收。',{
+          kind==='needs'?(result.structured.stage0_verdict?.decision||'待核实'):
+            (item.drafts.at(-1).checked.errors.join('；')||'格式已核对，商品事实与实拍效果待确认。'),{
             resultId:result.id,basis,model:result.model,receipt:result.receipt?.id,tokens:result.receipt?.tokens,usage:result.receipt,methods:result.method_ids
           });
         if(kind==='needs')await announce('research');
       }
-      if(current(item))ops.save('work',{...ops.work(id),status:'ready',next:'检查调研与脚本探索稿，核实可拍证明。'});
+      if(current(item)){
+        const next=advice(item,businessContext?.(id));
+        ops.save('work',{...ops.work(id),status:next.kind==='repair'?'waiting_user':'ready',next:next.label+'。'+next.detail});
+      }
     }catch(e){
       const changed=!current(item);
       item.error=changed?'作品已变更，旧任务已停止。':(e.reason||'本轮未取得完整结果')+'。已保留进度，请核对用量后再继续。';
@@ -172,5 +229,5 @@ export function createProductFlow(ops,{stage,businessContext}){
       log(item,'工作台','运行中断',item.error);
     }
   }
-  return {begin,revise,get,list,recover};
+  return {begin,revise,note,get,list,recover};
 }

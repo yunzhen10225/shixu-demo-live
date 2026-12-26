@@ -1,8 +1,9 @@
+import {describeSpecs,noteKinds,specs,draftCheck} from './delivery.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const minute=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
 const origin=i=>i.via==='feishu'?'飞书私聊':'工作台';
-const phase=i=>i.stale?'已存档':({needs:'正在调研',script:'正在写稿',error:'需处理',done:'脚本已生成'})[i.phase];
+const phase=i=>i.stale?'已存档':i.next?.kind==='repair'?'脚本待修正':({needs:'正在调研',script:'正在写稿',error:'需处理',done:'脚本已生成'})[i.phase];
 const labels={needs:'买家调研',script:'分镜脚本',trace:'过程与归因'};
 const entry='?view=assistant';
 export const projectUrl=id=>entry+'&product='+encodeURIComponent(id);
@@ -36,7 +37,7 @@ function unavailable(msg){
   return `<div class="pf-fail"><span role="alert">${esc(msg)}</span></div>`;
 }
 function row(i){
-  return `<a class="pf-row" href="${projectUrl(i.id)}"><span><b>${esc(i.title)}</b><small>${origin(i)} · ${minute(i.updated_at)}</small></span>
+  return `<a class="pf-row" href="${projectUrl(i.id)}"><span><b>${esc(i.title)}</b><small>${origin(i)} · ${minute(i.updated_at)}</small>${i.next&&i.phase==='done'?'<small>下一步 · '+esc(i.next.label)+'</small>':''}</span>
   <span class="pf-state ${i.phase==='error'?'pf-warn':''}">${phase(i)} ›</span></a>`;
 }
 export function signIn(node,done){
@@ -110,17 +111,57 @@ function research(item){
    ${sourced.length?`<details><summary>检索来源 · ${sourced.length} 条待核实</summary><div class="pf-sources">${sourced.join('')}</div></details>`:'<p class="pf-note">本轮没有额外网页出处。</p>'}
    <details><summary>完整调研报告</summary><pre>${esc(r.report)}</pre></details>`;
 }
+function issues(check){
+ if(!check)return '';
+ const more=[...check.errors,...check.warnings];
+ const heading=check.errors.length?'需修正 '+check.errors.length+' 项':'格式已核对';
+ return `<div class="pf-assess ${check.ok?'':'pf-attention'}"><b>${heading}</b>${check.warnings.length?'　'+check.warnings.length+' 项待核实':''}
+   ${more.length?'<ul>'+more.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''}
+   <small>未核实实物与成片，不能据此判定可发布。</small></div>`;
+}
+function decisionPane(item){
+ const latest=item.notes?.at(-1), n=item.drafts.length;
+ const saved=latest&&latest.kind!=='withdraw';
+ const suggestions=item.suggestions||[];
+ return `<section class="pf-decide">
+  <h3>判断与经验</h3>
+  ${saved?`<p><b>第 ${latest.version} 版 · ${noteKinds[latest.kind]}</b></p><p>${esc(latest.reason)}</p>`:''}
+  <details ${n>1&&!saved?'open':''}><summary>${saved?'更新或撤回判断':'记录第 '+n+' 版的判断'}</summary>
+  <form data-note><label>判断原因<textarea maxlength="360" name="reason" rows="2" placeholder="例如，展示清洁动作能回应顾虑，效果还需验证"></textarea></label>
+   <div class="pf-line"><select name="kind" aria-label="判断适用范围">${Object.entries(noteKinds).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+   <button type="submit" class="btn small">保存判断</button></div>
+   <small>仅本次不会在其他作品出现。偏好和假设只供参考，不会自动改稿。</small>
+   ${saved?'<button class="small-link" type="button" data-withdraw>撤回上条判断</button>':''}
+   <p role="alert"></p></form></details>
+   ${suggestions.length?`<details><summary>同市场参考 · ${suggestions.length}</summary>${suggestions.map((v,i)=>`<p><a href="${projectUrl(v.id)}">${esc(v.title)} · 第 ${v.version} 版</a></p><p>${noteKinds[v.kind]} · ${esc(v.reason)}</p><button type="button" class="small-link" data-quote="${i}">引用到修改要求</button>`).join('')}</details>`:''}</section>`;
+}
+function nextStep(item,viewing,index){
+ const n=item.next;
+ if(!n||item.stale)return '';
+ const viewingOld=viewing==='script'&&index>=0&&index<item.drafts.length-1;
+ const action= n.kind==='repair'?'修正问题 · 1 次生成':n.kind==='business'?'去经营实验':n.kind==='evidence'?'查看调研依据':n.kind==='review'?'查看分镜':'';
+ return `<section class="pf-next ${n.kind==='repair'?'pf-attention':''}"><small>下一步${viewingOld?' · 针对最新一版':''}</small><h3>${esc(n.label)}</h3>
+ <p>${esc(n.detail)}</p>
+ ${action&&!(n.kind==='review'&&viewing==='script'&&!viewingOld)&&!(n.kind==='evidence'&&viewing==='needs')?
+   `<button class="btn small" type="button" data-next="${n.kind}">${viewingOld?'回到最新一版':action}</button>`:''}
+ <p role="alert"></p></section>`;
+}
+
 function script(item,index){
  const draft=item.drafts[index];
  if(!draft)return '<p class="pf-empty">分镜脚本会在调研后生成。</p>';
  const s=draft.structured;
- return `<div class="pf-line"><h3>${esc(item.creative_requirements.max_duration_seconds)} 秒分镜</h3>
+ const check=draft.check||draftCheck(item,draft);
+ return `<div class="pf-line"><h3>${check.seconds?esc(check.seconds)+' 秒分镜':'分镜时间待核实'}</h3>
    <div class="pf-actions">${item.drafts.length>1?`<select aria-label="脚本版本" data-version>${item.drafts.map((d,i)=>`<option value="${i}" ${i===index?'selected':''}>第 ${i+1} 版</option>`).join('')}</select>`:''}
-   <button type="button" class="small-link" data-pf-copy>复制脚本</button></div></div>
-   ${draft.change?`<p>修改要求 · ${esc(draft.change)}</p>`:''}
+   <button type="button" class="small-link" data-pf-copy>${check.ok?'复制脚本':'复制待改稿'}</button></div></div>
+   <small>任务要求 · ${esc(describeSpecs(draft.requirements||specs(item)))}</small>
+   ${issues(check)}
+   ${draft.change?`<details><summary>第 ${index+1} 版改了什么</summary><p>${esc(draft.changes?.join('、')||'未发现时间、画面或口播变化')}</p><pre>${esc(draft.change)}</pre></details>`:''}
+   ${check.alternative?`<div class="pf-openings"><p><b>A</b> ${esc(s.shots[0]?.voiceover)}</p><p><b>B</b> ${esc(check.alternative)}</p></div>`:''}
    <div class="pf-shots">${s.shots.map(x=>`<article><time>${esc(x.time_range)}</time><div><b>${esc(x.voiceover||'无口播')}</b><p>${esc(x.visual)}</p>${x.sfx?`<small>声音　${esc(x.sfx)}</small>`:''}</div></article>`).join('')}</div>
-   <p class="pf-note">探索稿 · 请核实商品动作和画面证据后再制作。</p>
-   ${s.hook_ab_variants?.length?`<details><summary>备选开场</summary>${s.hook_ab_variants.map(x=>`<p>${esc(x.hook_line)}</p>`).join('')}</details>`:''}
+
+   ${s.hook_ab_variants?.some(x=>x.hook_line!==check.alternative)?`<details><summary>其他备选开场</summary>${s.hook_ab_variants.filter(x=>x.hook_line!==check.alternative).map(x=>`<p>${esc(x.hook_line)}</p>`).join('')}</details>`:''}
    <details><summary>查看完整脚本</summary><pre>${esc(draft.report)}</pre></details>`;
 }
 function trace(item){
@@ -146,6 +187,8 @@ export function mountProduct(root){
  const fail=e=>{root.innerHTML=unavailable(e.message,id);root.removeAttribute('aria-busy')};
  function draw(){
    const written=root.querySelector('.pf-change textarea')?.value;
+   const memo=root.querySelector('[data-note] textarea')?.value;
+   const kind=root.querySelector('[data-note] select')?.value;
    const active=!item.stale&&['script','needs'].includes(item.phase);
    const version=item.drafts.length;
    const result=item.drafts.at(-1);
@@ -166,15 +209,17 @@ export function mountProduct(root){
        ${viewing==='needs'?research(item):viewing==='script'?script(item,index<0?version-1:index):trace(item)}
        </section>
        <aside class="pf-sheet">
+        ${nextStep(item,viewing,index)}
         <h3>任务进度</h3>
-        <ol class="pf-steps">${[['提交新品',true,origin(item)],['买家调研',item.research,pain],['分镜脚本',result,version?'第 '+version+' 版 · 待核实':'']].map(([label,ok,sub],i)=>`<li class="${ok?'pf-ok':''}"><i>${ok?'✓':i+1}</i><span><b>${label}</b><small>${esc(sub||(i===2&&!item.research?'等待调研':phase(item)))}</small></span></li>`).join('')}</ol>
+        <ol class="pf-steps">${[['提交新品',true,origin(item)],['买家调研',item.research,pain],['分镜脚本',result&&result.check?.ok!==false,version?'第 '+version+' 版 · '+(result.check?.ok===false?'需修正':'待核实'):'']].map(([label,ok,sub],i)=>`<li class="${ok?'pf-ok':''}"><i>${ok?'✓':i+1}</i><span><b>${label}</b><small>${esc(sub||(i===2&&!item.research?'等待调研':phase(item)))}</small></span></li>`).join('')}</ol>
         ${item.stale?'':`<p><a class="btn" href="?view=business&cloud=${esc(item.id)}">经营目标与视频数据 →</a></p>`}
-        ${item.error?`<p class="pf-fail">${esc(item.error)}</p>`:''}
+        ${item.error&&!item.next?`<p class="pf-fail">${esc(item.error)}</p>`:''}
         ${scene?`<p><small>选用场景</small>${esc(scene)}</p>`:''}
         ${!item.stale&&!active?`<form class="pf-change">
           ${item.error?'':'<label>修改最新一版脚本<textarea name="change" required rows="3" maxlength="1000" placeholder="例如，先展示拿出碗的动作，再解释原因"></textarea></label>'}
           <button class="btn primary" type="submit">${item.error?'继续未完成的步骤':'确认生成第 '+(version+1)+' 版'}</button>
           <small>${item.research?'1 次文字调用':'1 次检索、调研和写稿各 1 次'} · 主模型受限时改用 Cloudflare AI，按实际用量计费</small><p role="alert"></p></form>`:''}
+        ${!item.stale&&item.phase==='done'&&version?decisionPane(item):''}
         <details><summary>原始需求</summary><pre>${esc(item.brief)}</pre></details>
        </aside>
      </div>`;
@@ -184,21 +229,73 @@ export function mountProduct(root){
    const button=root.querySelector('[data-pf-copy]');
    if(button)button.onclick=async()=>{
      const d=item.drafts[index<0?version-1:index];
-     try{await navigator.clipboard.writeText(d.structured.shots.map(s=>[s.time_range,s.visual,s.voiceover].join('\n')).join('\n\n'));button.textContent='已复制'}
+     const checked=d.check||draftCheck(item,d);
+     const rows=d.structured.shots.map(s=>[s.time_range,s.visual,s.voiceover].join('\n'));
+     if(checked.alternative)rows.unshift('备选 B · 仅替换首句\n'+checked.alternative);
+     if(!checked.ok)rows.unshift('待修正 · '+checked.errors.join('；'));
+     try{await navigator.clipboard.writeText(rows.join('\n\n'));button.textContent='已复制'}
      catch{button.textContent='请选中脚本复制'}
    };
    const form=root.querySelector('form.pf-change');
+   const note=root.querySelector('[data-note]');
+   const next=root.querySelector('[data-next]');
+   const send=async (box,action,fields={})=>{
+     if(updating)return;
+     const controls=[...box.querySelectorAll('button')];
+     updating=true;controls.forEach(b=>b.disabled=true);
+     const target=box.querySelector('[role=alert]');
+     target.textContent='正在提交…';
+     try{
+       const requestId=crypto.randomUUID();
+       item=await productRequest(id,{confirmed:true,requestId,version,action,...fields});
+       if(action==='note'){note.reset();tab='trace'}
+       else{tab='';index=-1;if(form)form.reset()}
+       draw();
+     }catch(e){target.textContent=e.message;controls.forEach(b=>b.disabled=false)}
+     finally{updating=false;watch()}
+   };
+   if(next)next.onclick=()=>{
+     if(viewing==='script'&&index>=0&&index<version-1){index=-1;draw();return}
+     if(next.dataset.next==='business'){location.href='?view=business&cloud='+encodeURIComponent(id);return}
+     if(next.dataset.next==='repair'){
+       if(form?.elements.change?.value.trim()||note?.elements.reason.value.trim()){
+         next.parentNode.querySelector('[role=alert]').textContent='请先保存判断或提交已填写的修改要求。';return;
+       }
+       return send(next.parentNode,'repair');
+     }
+     tab=next.dataset.next==='review'?'script':'needs';index=-1;draw();
+   };
+   if(note){
+     if(memo)note.elements.reason.value=memo;
+     if(kind)note.elements.kind.value=kind;
+     const save=(key,reason)=>send(note,'note',{kind:key,reason,sourceId:item.notes?.at(-1)?.id||''});
+     note.onsubmit=e=>{
+       e.preventDefault();const why=note.elements.reason.value.trim();
+       if(!why){note.querySelector('[role=alert]').textContent='请填写判断原因。';return}
+       return save(note.elements.kind.value,why);
+     };
+     const withdraw=note.querySelector('[data-withdraw]');
+     if(withdraw)withdraw.onclick=()=>save('withdraw','');
+     root.querySelectorAll('[data-quote]').forEach(b=>b.onclick=()=>{
+       const ref=item.suggestions[Number(b.dataset.quote)];
+       const f=form.elements.change;
+       const v=[f.value,'参考「'+ref.title+'」第 '+ref.version+' 版的'+noteKinds[ref.kind]+'（非商品事实）：'+ref.reason].filter(Boolean).join('\n');
+       if(v.length>1000){b.textContent='修改要求超出 1000 字，请先精简';return}
+       f.value=v;f.focus();
+     });
+   }
    if(form?.elements.change&&written)form.elements.change.value=written;
    if(form)form.onsubmit=async e=>{
      e.preventDefault();
      if(updating)return;
      const change=form.elements.change?.value.trim()||'';
      if(!item.error&&!change)return;
+     if(note?.elements.reason.value.trim()){form.querySelector('[role=alert]').textContent='请先保存这一版的判断。';return}
      updating=true;form.querySelector('button').disabled=true;
      const requestId=form.dataset.requestId||=crypto.randomUUID();
      try{
        item=await productRequest(id,{confirmed:true,requestId,version,change});
-       tab='';index=-1;draw();
+       tab='';index=-1;form.reset();draw();
      }catch(e){form.querySelector('[role=alert]').textContent=e.message;form.querySelector('button').disabled=false}
      finally{updating=false;watch()}
    };
@@ -209,7 +306,7 @@ export function mountProduct(root){
    const busy=['needs','script'].includes(item.phase);
    timer=setTimeout(()=>{
      if(!root.isConnected)return;
-     if(document.hidden||updating||root.querySelector('.pf-change textarea')?.value)watch();
+     if(document.hidden||updating||root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)watch();
      else void update();
    },busy?3000:12000);
  }
@@ -219,8 +316,8 @@ export function mountProduct(root){
    try{
      const next=await productRequest(id);
      if(!root.isConnected||updating)return;
-     if(next.updated_at!==item?.updated_at||next.stale!==item?.stale){
-       if(root.querySelector('.pf-change textarea')?.value)return;
+     if(next.updated_at!==item?.updated_at||next.stale!==item?.stale||next.businessAt!==item?.businessAt||JSON.stringify(next.suggestions)!==JSON.stringify(item?.suggestions)){
+       if(root.querySelector('[data-note] textarea')?.value||root.querySelector('.pf-change textarea')?.value)return;
        if(item&&next.drafts.length!==item.drafts.length)index=-1;
        item=next;
        draw();

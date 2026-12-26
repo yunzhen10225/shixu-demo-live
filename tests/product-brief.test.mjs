@@ -6,7 +6,7 @@ test('飞书和网页用相同商品名、原始需求和脚本规格', () => {
   const brief='新品：可折叠宠物饮水碗，面向美国 TikTok，先调研再写 15 秒英文脚本';
   assert.deepEqual(parse(brief), {
     title:'可折叠宠物饮水碗', brief, market:'美国', platform:'TikTok',
-    creative_requirements:{language:'en-US', max_duration_seconds:15, max_wpm:180}
+    creative_requirements:{language:'en-US', max_duration_seconds:15, max_wpm:180,duration_mode:'exact',opening_pair:false}
   });
   for (const request of ['我有一个新品叫旅行收纳袋，帮我做调研再出脚本','给旅行收纳袋先做调研再写脚本','新品 旅行收纳袋','请帮我为旅行收纳袋做市场调研，再写一条脚本']) {
     assert.equal(parse(request)?.title, '旅行收纳袋',request);
@@ -18,7 +18,7 @@ test('保留多行原文和商品型号，显式指定优先于默认参数', ()
   const brief='  新品：「USB-C 65W 充电头」\n市场：日本\n平台：Instagram Reels\n用英文写３０秒脚本，先调研一下，150 WPM  ';
   assert.deepEqual(parse(brief),{
     title:'USB-C 65W 充电头',brief,market:'日本',platform:'Instagram',
-    creative_requirements:{language:'en-US', max_duration_seconds:30, max_wpm:150}
+    creative_requirements:{language:'en-US', max_duration_seconds:30, max_wpm:150,duration_mode:'exact',opening_pair:false}
   });
   const chinese=parse('新品：防漏壶，英国 YouTube，先调研再写20s中文脚本');
   assert.equal(chinese.market,'英国');
@@ -36,7 +36,7 @@ test('飞书新品保留中英文款名，商品页和买家原话只作为材�
   ].join('\n');
   assert.deepEqual(parse(brief),{
     title:'Kurgo Collaps-A-Bowl 折叠宠物碗',brief,market:'美国',platform:'TikTok',
-    creative_requirements:{language:'en-US',max_duration_seconds:15,max_wpm:180}
+    creative_requirements:{language:'en-US',max_duration_seconds:15,max_wpm:180,duration_mode:'exact',opening_pair:false}
   });
   const britannia = parse('新品：宠物碗，英国 Instagram\nhttps://example.com/us/tiktok\n用户评论：只调研');
   assert.equal(britannia.title, '宠物碗');

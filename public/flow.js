@@ -1,3 +1,4 @@
+import {assessScript} from './delivery-check.js';
 import {creativeGoal} from './business.js';
 import {checkScript, checkProduction} from './checks.js';
 import {methods,recommendMethods,recommendStageSlots,computeMethodStats,STAGE_METHOD_GROUPS} from './methods.js';
@@ -409,7 +410,7 @@ export function checks(state,w,module=w.module){
   }else if(module==='script'||module==='production'){
     if(!script?.structured) errors.push('需要当前方向的分镜脚本。');
     else{
-      metrics=checkScript(script.structured,options(w));
+      metrics=assessScript(script.structured,options(w));
       errors.push(...metrics.errors);warnings.push(...metrics.warnings);
       if(module==='production'){
         if(!r?.structured) errors.push('当前脚本还没有制作单。');

@@ -77,3 +77,19 @@
 .pf[data-product-view]>.pf-connect{max-width:540px;margin:40px auto;padding:26px;background:var(--card);border:1px solid var(--line);border-radius:16px}
 .pf [data-pf-exit]{color:var(--pf-dim)}
 .pf .pf-row .pf-state{font-size:12px}
+
+.pf .pf-next,.pf .pf-assess{margin:15px 0 20px;border-radius:10px;background:var(--pf-soft);padding:14px 16px;overflow-wrap:anywhere}
+.pf .pf-next:first-child{margin-top:0}
+.pf .pf-attention{border-left:3px solid #d68535}
+.pf .pf-next h3{margin:4px 0 8px}
+.pf .pf-next p,.pf .pf-assess ul{margin:6px 0 10px;line-height:1.55}
+.pf .pf-assess ul{padding-left:20px}
+.pf .pf-assess small,.pf .pf-decide small{display:block;margin:6px 0}
+.pf .pf-decide{padding-top:20px;border-top:1px solid var(--line);margin-top:20px;overflow-wrap:anywhere}
+.pf .pf-decide details:first-of-type{border-top:0;margin-top:0}
+.pf .pf-openings{display:grid;gap:8px;margin-top:14px}
+.pf .pf-openings p{background:var(--pf-soft);padding:10px 14px;border-radius:8px;margin:0}
+.pf .pf-openings b{display:inline-block;min-width:1.7em;color:var(--pf-tone)}
+.pf .pf-next [role=alert]:empty{display:none}
+.pf .pf-row span:first-child,.pf .pf-line>*{min-width:0;overflow-wrap:anywhere}
+.pf .pf-decide .pf-line{flex-wrap:wrap}
