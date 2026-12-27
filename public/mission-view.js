@@ -1,5 +1,5 @@
 import {cloudRequest,projectUrl,signIn,researchWarning} from './product-agent.js';
-import {selectionNotes,missionStep,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
+import {lessonText,decisionSummary,correctionSummary,selectionNotes,missionStep,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const link=id=>'?view=assistant&mission='+encodeURIComponent(id);
@@ -37,13 +37,26 @@ function trace(m){
     ${m.usage.map(r=>`<small>选品 · ${esc(r.provider)} · ${esc(r.model)} · ${r.status==='ok'?'已返回':'未完成'} · ${r.tokens==null?'用量未返回':r.tokens+' tokens'}</small>`).join('')}
     <small>调研、脚本和修正逐次记录在各作品的「过程与归因」。</small></details>`;
 }
+function lesson(info){
+  if(!info)return '';
+  const link=info.workId?' <a href="?view=business&cloud='+encodeURIComponent(info.workId)+'">核对原记录 →</a>':'';
+  return `<small class="ms-lesson">${esc(lessonText(info))}${link}</small>`;
+}
+function decision(m){
+  if(!m.decisionMethod||!m.jobs.length)return m.tieNote&&!m.ambiguous?`<p>${esc(m.tieNote)}</p>`:'';
+  return `<div class="ms-reason"><b>名额怎么分</b><div><p>${esc(m.tieNote||'已按现有证据安排试拍。')}</p>
+    <small>${esc(m.test)} ${esc(decisionSummary(m))}</small></div></div>`;
+}
 function choices(m){
   const w=m.weights;
   return `<details class="surface ms-details" data-decisions><summary>查看全部 ${m.total} 款的取舍</summary>
-    ${w?`<p>试拍优先分 = 购买相关性 × ${w[0]} + 演示直观度 × ${w[1]} − 风险 × ${w[2]}。三项由模型按 0–5 分判断，仅供安排试拍顺序。同分依次比较模型首选、风险、本店关联反馈、同类行为线索、相关性与演示难度。末位仍并列会暂停。</p>`:'<p>正在核对商品证据。</p>'}
+    ${w?`<p>${m.decisionMethod?'先排除证据冲突与高风险，再看同款实验、匹配购买问题的店内反馈、买家实际选择及两款能否测出不同的问题。只有条件相当才比较模型评分。末位仍并列，先补资料。':'历史任务保留当时的评分和选择。'}</p>
+    <small>模型参考分 = 目标相关性 × ${w[0]} + 演示直观度 × ${w[1]} − 风险 × ${w[2]}。每项 0–5 分。播放量不加分，评分不预测销量。</small>`:'<p>正在核对商品证据。</p>'}
     ${m.decisions.map(c=>`<article class="ms-row"><div><small>${esc(c.key)} · ${c.selected?'入选':c.reason?'待核实':c.rank?'候补':'待比较'}</small><h3>${esc(c.title)}</h3>
-      ${c.rank?`<b>${c.points} 分</b><small>相关 ${c.intent} · 演示 ${c.visible} · 风险 ${c.risk}</small>`:''}</div>
-      <div><p>${esc(c.reason||selectionNotes(c).why||c.question)}</p>${c.why&&c.question?`<small>模型初判 · ${esc(c.why)}</small>`:''}${c.counter?`<small>模型提出的限制 · ${esc(c.counter)}</small>`:''}
+      ${c.rank?`<b>${c.rank} · ${esc(c.provenance||"原始记录")}</b><small>参考 ${c.points} 分</small><small>相关 ${c.intent} · 演示 ${c.visible} · 风险 ${c.risk}</small>`:''}</div>
+      <div>${c.tradeoff?`<b>${esc(c.tradeoff)}</b>`:''}${lesson(c.lesson)}
+      <p>${esc(c.reason||selectionNotes(c).why||c.question)}</p>
+      ${c.indicator?`<small>${esc(c.indicator)}</small>`:''}${c.why&&c.question?`<small>模型初判 · ${esc(c.why)}</small>`:''}${c.counter?`<small>模型提出的限制 · ${esc(c.counter)}</small>`:''}
       ${c.source&&/^https?:\/\//.test(c.source)?`<p><a href="${esc(c.source)}" target="_blank" rel="noreferrer noopener">同类${c.channel==='公开自述'?'自述':'评论'} ↗</a>　${esc(c.quote)}</p>`:''}
       <small>${c.shop?'本店记录已关联':'本店数据未导入'}${c.events?.length?' · '+c.events.length+' 条历史视频记录，仅作参考':''}${c.cautions?.length?' · '+esc(c.cautions.join('、')):''}</small></div></article>`).join('')}</details>`;
 }
@@ -54,9 +67,13 @@ function result(j,m){
   return `<section class="surface ms-job"><div class="ms-line"><small>${esc(j.key)} · 试拍 ${c.rank}</small>
     <span class="pf-state">${j.actual==='proof'?'只改证明画面':j.actual==='opening'?'只改首句':esc(j.step)}</span></div>
     <h2>${esc(j.title)}</h2>
+    ${c.indicator?`<div class="ms-evidence">${esc(c.provenance)} · ${esc(c.indicator)}</div>`:''}
+    ${lesson(c.lesson)}
     <p>${esc(why)}</p><small>还要核实 · ${esc(counter)}</small>
     ${j.planId?`<div class="ms-experiment"><b>${esc(j.hypothesis)}</b><p><strong>A</strong> ${esc(j.a)}</p><p><strong>B</strong> ${esc(j.b)}</p></div>`:''}
+    ${c.voice?.kind==='store'?`<details class="ms-proof"><summary>对应的本店反馈</summary><p>“${esc(c.voice.quote)}”</p></details>`:''}
     ${c.quote&&/^https?:\/\//.test(c.source)?`<details class="ms-proof"><summary>同类买家原话${c.shop?'与调研限制':' · 暂无本店数据'}</summary><p>“${esc(c.quote)}”　<a href="${esc(c.source)}" target="_blank" rel="noreferrer noopener">核对原文 ↗</a></p>${warning}</details>`:warning}
+    ${j.corrections?.length?`<small class="ms-correction">${esc(correctionSummary(j))}</small>`:''}
     <div class="ms-next"><b>${f?.measure?.value!=null?'实际 '+f.measure.value.toFixed(2)+'%':'下一步'}</b>
       <p>${esc(missionStep(j))}${f?.at?' '+time(f.at)+'（北京时间）':''}</p>
       ${f?.newStore?'<small>本店数据已有更新，锁定实验未改动。</small>':''}
@@ -73,7 +90,7 @@ function detail(m){
     <small>${esc(g.start)} 至 ${esc(g.end)} · 北京时间 · ${m.via==='feishu'?'飞书私聊':'工作台'}发起</small>
     <div class="ms-progress" role="status"><b>${stateText(m.state)}</b><span>${m.total} 款候选　→　${m.jobs.length} 款入选　→　${done*2} 份执行稿</span></div>
     <p>每款分别测试。每组至少 ${g.minSample} 次${g.metric==='ctr'?'播放':'商品点击'}，差异门槛 ${g.minLift} 个百分点。正式比较需满 72 小时。</p>
-    ${m.tieNote&&!m.ambiguous?`<p>${esc(m.tieNote)}</p>`:''}
+    ${decision(m)}
     ${m.error?`<p class="pf-fail">${esc(m.error)}</p>`:''}${m.state==='paused'?'<p>已暂停下一步，已发出的请求可能产生用量。</p>':''}
     ${m.state==='blocked'&&!m.ambiguous?'<small>继续只处理未完成的步骤。未通过的分镜会再修正一次，按实际用量计费。</small>':''}
     </section>
@@ -89,7 +106,7 @@ function manager(data){
       <div class="ms-line">${action('填入示例','example')}<button class="btn primary" type="submit">核对计划</button></div></form>
       <div data-ms-plan aria-live="polite"></div>
       <small>支持商品点击率、点击后下单率。默认 7 天、试两款。${reminder}</small>
-      ${current?`<a class="ms-last" href="${link(current.id)}">最近 · ${esc(goalText(current.goal))} · ${stateText(current.state)} →</a>`:''}</section>
+      ${current?`<div class="ms-actions"><a class="ms-last" href="${link(current.id)}">最近 · ${esc(goalText(current.goal))} · ${stateText(current.state)} →</a>${['planning','running'].includes(current.state)?'':action('用最新依据复测','revisit')}</div>`:''}</section>
     <section class="surface">${title('我的候选商品 · '+catalog.items.length+' 款',action('更新候选表','edit'))}
       <small>只在你的云端空间使用。更新后，已启动的任务仍保留原批次。</small>
       <div data-ms-editor ${catalog.items.length?'hidden':''}>
@@ -124,7 +141,7 @@ export async function mountMission(node,route){
         const text=input.value.trim(),g=missionGoal(text);
         if(data.catalog.items.length<g.limit)throw Error('请先导入至少 '+g.limit+' 款候选商品。');
         launch={text,requestId:crypto.randomUUID(),revision:data.catalog.revision};
-        find('plan').innerHTML=`<div class="ms-experiment"><b>${esc(goalText(g))}</b><p>${g.start} 至 ${g.end} · 从 ${data.catalog.items.length} 款中选 ${g.limit} 款。比较一次，每款各检索、调研、写稿一次，必要时修正一次。按实际用量计费。</p>${action('确认并执行','start',true)}</div>`;
+        find('plan').innerHTML=`<div class="ms-experiment"><b>${esc(goalText(g))}</b><p>${g.start} 至 ${g.end} · 从 ${data.catalog.items.length} 款中选 ${g.limit} 款。${/^复测经营目标/.test(text)?'按最新证据复测。依据未变时复用未结束的同一目标。':''}比较一次，每款检索、调研、写稿，优先按原底稿纠错，必要时最多重写一次。按实际用量计费。</p>${action('确认并执行','start',true)}</div>`;
       }catch(e){fail(e)}
     };
     try{
@@ -148,7 +165,14 @@ export async function mountMission(node,route){
     try{
       if(key==='reload')data=await request(id);
       else if(key==='edit'){find('editor').hidden=!find('editor').hidden;return}
-      else if(key==='example'){
+      else if(key==='revisit'){
+        const form=node.querySelector('#ms-ask');
+        const g=data.current.goal;
+        const days=1+Math.round((Date.parse(g.end)-Date.parse(g.start))/86400000);
+        form.value='复测经营目标：未来'+days+'天，美区 TikTok 自然流量'+targetName(g.metric)+'达到 '+g.target+'%。'+(g.limit===1?'试一款。':'');
+        find('submit').requestSubmit();
+        return;
+      }else if(key==='example'){
         const input=node.querySelector('#ms-ask');input.value=missionExample;input.oninput();input.focus();return;
       }else if(key==='preview'){
         rows=normalizeCatalog(readCatalog(find('raw').value));

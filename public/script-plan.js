@@ -207,6 +207,10 @@ function sourceActions(plan,motive,beats){
     fix(1,[['Up close, which details matter for restoration?','近看时，复原最在意哪些细节？'],['Look closer at the original finish.','再近看原件的表面。']],'原件照片与样件的轮廓同框');
   }else if(key==='finish'&&/反光/.test(proof)){
     fix(2,[['Would you keep this finish?','你会选这种表面效果吗？'],['Step back to judge the finish.','退后看一看表面效果。']],'同一光线下展示未安装样件');
+  }else if(key==='identity'&&/车型与年份/.test(proof)&&/照片/.test(motive.decision)){
+    fix(1,[['Find the model and year in both records.','在两份记录里分别找出车型和年份。'],['Which model years does the listing cover?','商品页列出了哪几个年份的车型？']],'原车记录和商品页并列，未确认适配');
+    fix(2,[['Still unsure? Send the seller a photo.','拿不准就把照片交给卖家核对。'],['Ask the seller to check your photo.','请卖家核对你的照片。']],'仅展示待确认的照片和问题，不展示回复或适配结论');
+    beats[2].visual='把脱敏后的旧件照片移到询问框旁，写下待核对的款式。停在草稿，不发送。';
   }else if(key==='space'&&/旅行包的占地/.test(proof)){
     fix(1,[['How much room would that bag need?','这个包需要多大空间？'],['Start with the length and width of the bag.','先看包的长和宽。']],'只能看到占地轮廓，长宽与载重仍待核实');
     // Close the decision with a measurable action, not another version of the opening question.

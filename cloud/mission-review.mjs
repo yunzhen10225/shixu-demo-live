@@ -2,7 +2,8 @@ import {cloudBusiness} from './business.mjs';
 import {measure,sessionDiagnosis} from '../public/business.js';
 import {openingExperiment,proofExperiment} from '../public/purchase-direction.js';
 import {selectReviewSamples,sourceGroup} from '../public/review-samples.js';
-import {targetName,endTime} from '../public/mission.js';
+import {targetName,endTime,lessonText} from '../public/mission.js';
+import {readOutcome} from './mission-learning.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 const act=(ops,id,body,token)=>cloudBusiness(ops,id,{kind:'business',body:{...body,token}},'拾序 Agent').state.business[0];
@@ -23,6 +24,7 @@ export function makePair(ops,item,job,g){
   const proof=proofExperiment(draft),opening=openingExperiment(draft);
   const proposal=job.variable==='proof'?proof||opening:opening||proof;
   check(proposal,'没有可核验的单变量方案，先检查分镜。');
+  check(!job.variableFromReview||proposal.variable===job.variable,'原复盘要求的变量缺少证据，未替换为其他实验。');
   const {metric,minSample,minLift}=g;
   const hypothesis=proposal.hypothesis.replace('商品点击率',targetName(metric));
   session=act(ops,id,{action:'plan',sourceDraftId:draft.id,plan:{...proposal,hypothesis,metric,minSample,minLift}},session.token);
@@ -36,7 +38,10 @@ export function observe(state,job,g,now){
   const waiting=(kind,next,extra={})=>({kind,next,...extra});
   if(!session||session.id!==job.goalId||!plan||plan.id!==job.planId||!plan.scripts)
     return waiting('changed','已切换目标或实验。原试拍任务停止跟进，保留历史记录。');
-  if(plan.closed)return waiting('closed','已记录人工决定。'+plan.closed.note);
+  if(plan.closed){
+    const outcome=readOutcome(state,job,g,now);
+    return waiting('closed','已记录人工决定。'+plan.closed.note+' '+lessonText(outcome),{outcome});
+  }
   const ids=[plan.scripts.a,plan.scripts.b];
   const selected=state.snapshots.filter(s=>s.work_id===job.workId&&ids.includes(s.result_id));
   const expired=now>=endTime(g);

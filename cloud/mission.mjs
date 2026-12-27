@@ -3,6 +3,8 @@ import {missionGoal,isMission,normalizeCatalog,missionBrief,endTime,goalText} fr
 import {choose,candidates,rankChoices} from './mission-planner.mjs';
 import {missionCard,missionHint} from './mission-cards.mjs';
 import {setGoal,makePair,follow} from './mission-review.mjs';
+import {learnFromHistory} from './mission-learning.mjs';
+import {diagnose} from '../companion/mission-correction.mjs';
 
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const inFlight=m=>['planning','running'].includes(m.state);
@@ -22,6 +24,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
   const now=()=>new Date(clock()).toISOString();
   const read=id=>ops.get('mission',id);
   const catalog=()=>ops.get('mission_catalog','current');
+  const evidenceKey=options=>hash(options.map(c=>[c.key,c.lesson?.planId,c.lesson?.action,c.shop?.revision]));
   const save=m=>{m.version=randomUUID();return ops.save('mission',m)};
   function log(m,action,detail='',actor='拾序 Agent'){
     m.history.push({at:now(),action,detail,actor});
@@ -88,11 +91,15 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
     check(batch?.rows?.length>=goal.limit,'候选商品不足，请在工作台导入个人候选表。');
     if(via==='workbench')check(revision===batch.revision,'候选表已变化，请刷新后确认。');
     const same=all.find(m=>m.state!=='closed'&&m.revision===batch.revision&&hash(m.goal)===hash(goal));
-    if(same)return same;
+    const revisit=/^复测经营目标/.test(text.trim());
+    if(same&&(!revisit||inFlight(same)))return same;
+    const lessons=learnFromHistory(ops,all,batch.rows,goal,clock());
+    const options=candidates(batch.rows,products,lessons);
+    const basis=evidenceKey(options);
+    if(same?.basis===basis)return same;
     check(!all.some(inFlight),'正在执行另一个选品任务。请等本轮结束后再发新目标。');
-    const options=candidates(batch.rows,products);
     const m={id:'work-'+randomUUID(),requestKey:key,contact,via,text:text.trim(),goal,revision:batch.revision,
-      state:'planning',rows:batch.rows,total:batch.rows.length,decisions:options,history:[],jobs:[],usage:[],attempt:1};
+      state:'planning',basis,rows:batch.rows,total:batch.rows.length,decisions:options,history:[],jobs:[],usage:[],attempt:1};
     log(m,'收到经营目标',goalText(goal)+' · 候选 '+m.total+' 款 · 最多试 '+goal.limit+' 款',via==='feishu'?'飞书私聊':'工作台');
     schedule(m);
     return m;
@@ -113,7 +120,9 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
     delete m.error;
     if(!m.jobs.length){
       delete m.pendingPlan;
-      m.decisions=candidates(m.rows,products);
+      const lessons=learnFromHistory(ops,ops.all('mission'),m.rows,m.goal,clock());
+      m.decisions=candidates(m.rows,products,lessons);
+      m.basis=evidenceKey(m.decisions);
     }
     m.attempt++;
     m.state=m.jobs.length?'running':'planning';
@@ -147,6 +156,9 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       delete m.pendingPlan;
       m.decisions=picked.decisions;m.weights=picked.weights;m.usage.push(picked.receipt);
       m.tieNote=picked.tieNote||'';m.ambiguous=!!picked.ambiguous;
+      m.test=picked.test||'';m.decisionMethod='buyer-evidence';
+      const learned=m.decisions.filter(c=>c.lesson);
+      log(m,'复核同款历史结果',learned.length?learned.map(c=>c.key+' '+c.lesson.reason).join('。'):'无可用的同款同指标结论。未将历史播放量或评论当作成交。');
       const picks=m.decisions.filter(c=>c.selected);
       if(picks.length<m.goal.limit){
         m.state='blocked';m.error=m.ambiguous?m.tieNote:'能安全试拍的商品不足。请先核对风险或更新候选表，不用低质量商品补位。';
@@ -157,18 +169,18 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       }
       check(picks.length===m.goal.limit&&new Set(picks.map(p=>p.key)).size===picks.length&&
         picks.every(p=>!p.reason&&m.rows.some(r=>r.key===p.key)),'候选编号未通过核验，未新建作品。');
-      m.jobs=picks.map(c=>({key:c.key,title:c.title,variable:c.variable,step:'等待调研'}));
+      m.jobs=picks.map(c=>({key:c.key,title:c.title,variable:c.variable,variableFromReview:['change','repeat'].includes(c.lesson?.action),step:'等待调研'}));
       if(m.state!=='paused')m.state='running';
       log(m,'确定试拍顺序',m.jobs.map(j=>j.key+' '+j.title).join(' → '));
       if(m.state==='paused')return;
     }else if(m.tieNote===undefined){
       // Re-evaluate a legacy selection from its frozen ratings, without making another model call.
-      const reviewed=rankChoices(m.decisions,m.goal.limit);
+      const reviewed=rankChoices(m.decisions,m.goal.limit,m.goal.metric);
       const keys=reviewed.decisions.filter(c=>c.selected).map(c=>c.key);
       check(keys.length===m.jobs.length&&keys.every(k=>m.jobs.some(j=>j.key===k)),
         '旧任务的入选商品无法按原证据复核。保留原实验，请更新候选表后重新比较。');
       m.decisions=reviewed.decisions;m.tieNote=reviewed.tieNote;
-      log(m,'按原评分复核同分商品','首轮末位曾按名称排序。未重抽或替换商品。'+m.tieNote);
+      log(m,'按原评分复核同分商品','保留原始模型判断。未重抽或替换商品。'+m.tieNote);
     }
     for(let i=0;i<m.jobs.length;i++){
       m=read(id);
@@ -181,10 +193,12 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         delete j.error;
         const row=m.rows.find(c=>c.key===j.key);
         const args={via:m.via,thread:m.id,missionId:m.id,requestId:m.id+'-'+j.key};
+        const decision=m.decisions.find(c=>c.key===j.key);
+        check(products.storeFor?.(row)?.revision===decision.shop?.revision,'选品后本店依据已变化，请按最新依据复测。');
         let item=j.workId&&products.get(j.workId);
         if(!item){
           check(!j.workId,'原作品不可用，未新建重复作品。');
-          const result=products.begin({...args,text:missionBrief(row,m.goal)});
+          const result=products.begin({...args,text:missionBrief(row,m.goal),trial:decision.lesson?{action:decision.lesson.action,variable:j.variable}:undefined});
           j.workId=result.item.id;
           j.goalId=setGoal(ops,j.workId,m.goal);
           j.step='调研买家需求，准备分镜';
@@ -200,17 +214,36 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         m=read(id);j=m.jobs[i];
         if(!inFlight(m))return;
         check(item?.missionId===id&&!item.stale,'作品已变更，停止执行。');
+        function restoreIfPossible(){
+          const source=item?.drafts?.at(-1);
+          if(item?.phase!=='done'||source?.check?.ok||!source)return;
+          check(!item.locked&&!item.stale&&item.missionId===id,'原实验已锁定或作品已变更，未改写。');
+          const fixed=products.restore(item.id,id,item.drafts.length);
+          if(!fixed)return;
+          item=fixed;
+          const draft=item.drafts.at(-1);
+          (j.corrections??=[]).push({...draft.correction,version:draft.version,ok:true});
+          log(m,j.key+' · 按底稿自动修复',draft.change);
+        }
+        restoreIfPossible();
         if(item.phase==='done'&&!item.drafts.at(-1)?.check?.ok&&(!j.repaired||resumeRepair)){
           check(!item.locked,'实验已锁定，未自动重写稿件。');
           delete j.error;
           j.repaired=true;j.repairedAtAttempt=m.attempt;j.step=resumeRepair?'继续修正未通过的分镜':'按交付问题修正一次';
-          log(m,j.key+' · '+j.step,item.drafts.at(-1)?.check?.errors?.join('；')||'');
+          const draft=item.drafts.at(-1);
+          const cause=diagnose(draft.check);
+          (j.corrections??=[]).push({cause,method:'model',source:draft.id,version:draft.version+1});
+          log(m,j.key+' · '+j.step,cause+'。'+draft.check.errors.join('；'));
           const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-repair-'+m.attempt,repair:true});
           item=await result.done;
           m=read(id);j=m.jobs[i];
           if(!inFlight(m))return;
+          check(item?.missionId===id&&!item.stale,'原作品已变更，停止执行。');
+          j.corrections.at(-1).ok=!!item.drafts.at(-1)?.check?.ok;
+          restoreIfPossible();
         }
         check(item.phase==='done',item.error||'工作台仍在运行。');
+        check(products.storeFor?.(row)?.revision===decision.shop?.revision,'本店依据已变化，保留本次草稿。请按最新依据复测。');
         const errors=item.drafts.at(-1)?.check?.errors||[];
         check(!errors.length,'分镜仍需核对。'+errors.join('；'));
         savePair(m,j,item);
@@ -285,7 +318,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
           m=change(m.id,cmd[1].includes('暂停')?'pause':'resume',m.version,'feishu');
         }
         card=missionCard(m);
-      }else if(!/^(?:启动|执行)经营目标/.test(text)){
+      }else if(!/^(?:启动|执行|复测)经营目标/.test(text)){
         const g=missionGoal(text,clock());
         card=missionHint(goalText(g)+' · 最多试 '+g.limit+' 款。尚未执行。要启动，请在原消息前加「执行」。');
       }else{

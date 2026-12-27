@@ -97,11 +97,11 @@ function bindForm(rows,p){
     <label class="biz-check"><input type="checkbox" name="confirmed" required>我已核对两条成片，仅改变了「${variables[p.variable]}」，其余内容和投放条件一致。</label>
     ${footer('核对并比较')}</form>`;
 }
-function closeForm(p){
+function closeForm(p,cloud){
   return `<form class="biz-form" data-business-form="close">
     ${select('decision','下一步',p.aId?decisions:{pause:decisions.pause},p.aId?'repeat':'pause')}
     ${text('note','判断依据、其他可能解释或反例','')}
-    <p class="hint">本轮记录会保留在作品中，结论不会自动改变方法推荐。</p>${footer('记录决定并结束本轮')}</form>`;
+    <p class="hint">${cloud?'由经营目标发起的试拍，核对两组发布记录并记录决定后，可用于同店同款的下一轮选品。没有归因订单数据不加分。更换假设时将改测另一种变量。':'本轮记录会保留在作品中，结论不会自动改变方法推荐。'}</p>${footer('记录决定并结束本轮')}</form>`;
 }
 function score(g,d){
   const progress=d.value!=null&&g.target>0?Math.min(100,Math.max(0,d.value/g.target*100)):null;
@@ -252,7 +252,7 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     const draft=selectedId&&state.results.find(r=>r.workId===w.id&&r.id===selectedId&&r.module==='script'&&(key==='scripts'||!r.stale));
     const proposal=proofExperiment(draft);
     if(key==='plan'&&selectedId&&!proposal){toast('脚本已更新，请从最新分镜重新打开实验设计。');return}
-    modal(title,key==='scripts'?scriptsForm(p,proposal):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d,proposal):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p));
+    modal(title,key==='scripts'?scriptsForm(p,proposal):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d,proposal):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p,!!view.cloud));
     const form=document.querySelector('#dialog [data-business-form]');
     if(key==='goal')syncGoal(form);
     form.onsubmit=async ev=>{

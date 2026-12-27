@@ -4,7 +4,7 @@ import {signalReview} from './buyer-signals.js';
 import {sourceBoundaries} from './source-boundaries.js';
 
 export const missionExample='执行经营目标：未来7天，美区 TikTok 自然流量商品点击率达到 3%。';
-export const isMission=text=>/^(?:执行|启动)?经营目标\s*[:：]/.test(text.trim());
+export const isMission=text=>/^(?:执行|启动|复测)?经营目标\s*[:：]/.test(text.trim());
 const day=86400000;
 const date=value=>new Date(value+8*3600000).toISOString().slice(0,10);
 export const endTime=goal=>Date.parse(goal.end+'T00:00:00+08:00')+day;
@@ -13,7 +13,7 @@ export const missionStates={planning:'比较候选商品',running:'制作试拍�
 export const stateText=state=>missionStates[state]||'等待更新';
 export function missionGoal(raw,now=Date.now()){
   const msg=typeof raw==='string'?raw.normalize('NFKC').trim():'';
-  const body=msg.replace(/^(?:执行|启动)?经营目标\s*:/,'').trim();
+  const body=msg.replace(/^(?:执行|启动|复测)?经营目标\s*:/,'').trim();
   const fail=()=>{throw Error('请给一个美区 TikTok 自然流量的百分比目标。支持商品点击率和点击后下单率，例如「'+missionExample+'」')};
   const pct=[...body.matchAll(/(\d+(?:\.\d+)?)\s*%/g)];
   const metrics=body.match(/点击后下单率|商品点击率|CTR|点击转化率/gi)||[];
@@ -40,6 +40,23 @@ export function trialSummary(m){
   const n=m.decisions.filter(c=>Number.isFinite(c.points)).length;
   const count=m.jobs.filter(j=>j.planId).length;
   return '筛查 '+m.total+' 款，'+n+' 款参与比较，已备好 '+count*2+' 份执行稿。';
+}
+export function lessonText(info){
+  if(!info)return '';
+  if(info.action==='skip')return '暂不纳入下轮。'+info.reason+'。';
+  const label=info.variable==='opening'?'首句':'证明画面';
+  const detail=info.orders&&info.views?' 每千次播放归因订单 A '+(1000*info.orders[0]/info.views[0]).toFixed(2)+' / B '+(1000*info.orders[1]/info.views[1]).toFixed(2)+'。':'';
+  return label+'实验 A '+info.a.toFixed(2)+'% / B '+info.b.toFixed(2)+'%。'+detail+info.reason+'。';
+}
+export function decisionSummary(m){
+  const count=m.decisions.filter(c=>c.lesson&&c.lesson.action!=='reference').length;
+  return count?'本次参考了 '+count+' 款经人工核对的同指标实验。':'暂无可用于排序的同款实验结果。';
+}
+export function correctionSummary(j){
+  if(!j.corrections?.length)return '';
+  const last=j.corrections.at(-1);
+  const text=j.corrections.map(c=>c.method==='plan'?'按原底稿修复':'定向重写一次').join('，');
+  return j.corrections[0].cause+'，'+text+'。'+(j.planId||last.ok?'第 '+(j.version||last.version)+' 版通过交付检查。':last.ok===false?'尚未通过，保留原稿。':'待核对本次结果。');
 }
 export function selectionNotes(c){
   const why=c.question&&c.proof?c.question+' '+c.proof.replace(/[。；]+$/,'')+'。':c.why;

@@ -206,23 +206,25 @@ test('只采信本次 A/B 的同源记录。满 72 小时后提醒补采，须�
  p.closed={note:'暂停'};assert.equal(check(73).kind,'closed');
 });
 
-test('同分与名称、导入顺序和播放量无关。保留模型的明确选择并揭示反事实候补',()=>{
+test('选品按购买行为和经营目标比较，模型偏好、名称、导入顺序、历史播放量不能决定名额',()=>{
  const base={points:8,intent:3,visible:3,risk:2,source:'https://example.org/review/123',action:true,conditions:[],cautions:[]};
- const lead={...base,key:'lead',intent:4,risk:3,preferred:true,title:'Z',quote:'An observation.'};
- const a={...base,key:'use',title:'ZZ',quote:'I used this for short trips.'};
- const b={...base,key:'praise',title:'A',quote:'I would like one.',events:[{views:8000000}]};
- for(const options of [[lead,a,b],[b,lead,a],[b,{...a,title:'0'},lead]]){
-   const out=rankChoices(options,2);
-   assert.deepEqual(out.decisions.filter(c=>c.selected).map(c=>c.key),['lead','use']);
-   assert.match(out.tieNote,/praise 将替代 lead/);
-   assert.match(out.tieNote,/同类原话/);
+ const lead={...base,key:'choice',title:'Z',quote:'I used this instead of towing a trailer.'};
+ const a={...base,key:'order',title:'ZZ',quote:'I just ordered one after checking the part number.'};
+ const b={...base,key:'praise',preferred:true,title:'A',quote:'I would like one.',events:[{views:8000000}]};
+ const issue={...base,key:'issue',title:'B',quote:'I had to modify the old clips.'};
+ for(const list of [[lead,a,b,issue],[issue,b,lead,a],[b,{...a,title:'0'},issue,lead]]){
+   const result=rankChoices(list,2);
+   assert.deepEqual(result.decisions.filter(c=>c.selected).map(c=>c.key),['choice','order']);
+   assert.match(result.tieNote,/候补 issue/);
+   assert.match(result.test,/去掉原话/);
+   assert.deepEqual(rankChoices(list,2,'conversion').decisions.filter(c=>c.selected).map(c=>c.key).sort(),['choice','issue']);
  }
  const unclear=rankChoices([lead,{...a,quote:'I would have used it.'},b],2);
  assert.ok(unclear.ambiguous&&unclear.decisions.every(c=>!c.selected));
- const linked=rankChoices([a,lead,{...b,shop:{linked:1}}],2);
- assert.equal(linked.decisions[1].key,'praise');
- const irrelevant=rankChoices([{...lead,points:2},b,a],2);
- assert.deepEqual(irrelevant.decisions.filter(c=>c.selected).map(c=>c.key),['use','praise']);
+ const linked=rankChoices([a,lead,{...b,voice:{kind:'store',quote:'I bought it for my truck.',paid:true}}],2);
+ assert.equal(linked.decisions[0].key,'praise');
+ const spurious=rankChoices([{...lead,voice:{kind:'none'}},a,issue],2);
+ assert.deepEqual(spurious.decisions.filter(c=>c.selected).map(c=>c.key),['order','issue']);
 });
 test('末位仍然并列不选品、不重抽，飞书卡片引导补充商品资料',async t=>{
  const f=setup(t,{ai:info=>({response:{assessment:Object.fromEntries(info.evidence.map(e=>[e.key,
@@ -299,3 +301,160 @@ test('已有执行稿遇到上次修正残留的错误时，核实原实验，�
  assert.match(card,/已备好 4 份执行稿/);assert.match(card,/已建立对照/);
  assert.match(card,/核实样品/);assert.match(card,/发布满 72 小时/);
 });
+
+test('真实提交入口识别复测，已有同批同证据任务不重扣，旧任务不被更改',async t=>{
+  const f=setup(t);await f.import();await f.handle();await f.flush();
+  const prior=f.board().current;
+  const text=missionExample.replace('执行','复测');
+  await f.handle({content:text,message_id:'om_same_basis'});await f.flush();
+  assert.equal(f.board().current.id,prior.id);assert.equal(f.prompts.length,1);
+  const saved=f.ops.get('mission',prior.id);
+  delete saved.basis;f.ops.save('mission',saved);
+  await f.handle({content:text,message_id:'om_updated_basis'});await f.flush();
+  const after=f.board().current;
+  assert.notEqual(after.id,prior.id);assert.equal(after.via,'feishu');assert.equal(after.text,text);
+  assert.equal(f.prompts.length,2);assert.equal(f.calls.length,8);
+  assert.deepEqual(f.ops.get('mission',prior.id).jobs,prior.jobs);
+  await f.handle({content:text,message_id:'om_repeat_message'});await f.flush();
+  assert.equal(f.prompts.length,2);assert.equal(f.board().items.length,2);
+  assert.match(JSON.stringify(f.sent.at(-1).card),/同款实验/);
+});
+
+test('行为线索看已发生的动作。未采取的做法、愿望或仅有退款关联不虚增成交',async()=>{
+  const {buyerChoice}=await import('../cloud/mission-planner.mjs');
+  assert.equal(buyerChoice('I would have used it instead of the old box.','ctr').level,0);
+  assert.equal(buyerChoice('I never ordered one.','ctr').level,0);
+  assert.equal(buyerChoice('如果我买了它就不用再拖车了','ctr').level,0);
+  assert.equal(buyerChoice('我换成了小箱子，不再用原来的拖车。','ctr').level,4);
+  assert.equal(buyerChoice('I bought the other size.','ctr').level,3);
+  assert.equal(buyerChoice('I returned one.','conversion').level,4);
+  const example={key:'a',source:'https://example.org/review',intent:3,visible:4,risk:1,points:12,shop:{paid:0,linked:1,refunded:1},
+    voice:{kind:'store',quote:'I returned it due to the size.',paid:false}};
+  assert.equal(rankChoices([example],1).decisions[0].local,1);
+});
+
+test('已定底稿能修复的错误不再调用模型，原稿、来源、两条开头和另一个作品不被替换',async t=>{
+ const feedback='I find myself using it instead of hooking up my old trailer.';
+ const rows=table.map(r=>({...r,title:'示范拖挂载物篮 '+r.sku.slice(-1),material:'资料：Foldable cargo basket. Check for a 2" Receiver.\n同类评论：'+feedback+'｜https://example.org/review'}));
+ const f=setup(t,{stage:async(input,i)=>{
+    if(input.work.module==='needs')return structuredClone(needs);
+    const mock=structuredClone(script);
+    if(i===2){
+      mock.structured.hook_ab_variants[0].hook_line='Worth taking a trailer?';
+      mock.structured.shots[2].voiceover='Is it worth taking a trailer?';
+      mock.structured.cta_line='Is it worth taking a trailer?';
+    }
+    return mock;
+ }});
+ await f.api({action:'catalog',rows});await f.handle();await f.flush();
+ const m=f.board().current;
+ assert.equal(m.state,'waiting',JSON.stringify(m.jobs.map(j=>j.error)));
+ assert.equal(f.calls.length,4);
+ const j=m.jobs[0],item=f.products.get(j.workId),[bad,good]=item.drafts;
+ assert.equal(item.drafts.length,2);
+ assert.match(bad.check.errors.join(' '),/B 句混入/);
+ assert.equal(good.correction.source,bad.id);
+ assert.equal(good.motive.basis.quote,feedback);
+ assert.equal(good.receipt,undefined);
+ assert.ok(good.check.ok);
+ assert.match(good.structured.shots.at(-1).voiceover,/dimensions/);
+ assert.ok(!good.report.includes('Is it worth taking a trailer?'));
+ assert.deepEqual(good.structured.hook_ab_variants,bad.structured.hook_ab_variants);
+ assert.equal(good.structured.shots[0].voiceover,bad.structured.shots[0].voiceover);
+ assert.equal(j.draftId,good.id);
+ assert.equal(j.corrections[0].method,'plan');
+ assert.equal(m.jobs[1].version,1);
+ assert.match(JSON.stringify(f.sent.at(-1).card),/按原底稿修复/);
+ assert.throws(()=>f.products.restore(j.workId,m.id,2),/原作品/);
+ f.reboot();await f.tick();await f.flush();
+ assert.equal(f.calls.length,4);
+});
+
+test('实物版本选择的证明镜头与最终咨询动作各有用途，不反复要求核对年份',async()=>{
+  const {outline}=await import('../public/script-plan.js');
+  const motive={key:'identity',question:'哪款',trigger:'备好照片',proof:'对照车型与年份',decision:'拿照片问卖家'};
+  const beats=outline({title:'示范配件',subtitle:[],seller:{identifiers:[]}},motive,'en-US',motive);
+  assert.match(beats[1].voiceover,/year/);
+  assert.doesNotMatch(beats[2].voiceover,/year/);
+  assert.match(beats[2].voiceover,/photo/);
+  assert.ok(beats[2].planned);
+});
+
+async function learnFixture(t,{decision='repeat',left=4,right=8,clicks=74,bound=true,close=true,platform='TikTok'}={}){
+ const f=setup(t);await f.import();await f.handle();await f.flush();
+ const m=f.board().current,j=m.jobs[0],id=j.workId;
+ const start=Date.now()+2000,H=3600000,now=start+73*H;
+ t.mock.method(Date,'now',()=>now);
+ f.time(now);
+ const request=(kind,body)=>cloudBusiness(f.ops,id,{kind,body});
+ const state=()=>cloudBusiness(f.ops,id).state;
+ const operation=body=>request('business',{token:state().business[0].token,planId:j.planId,...body});
+ const post=(group,clicks,orders)=>request('snapshot',{result_id:j.scripts[group],platform,account:'trial',traffic_source:'自然推荐',
+   video_id:'comparison-'+group,views:2000,product_clicks:clicks,orders,published_at:new Date(start).toISOString(),
+   captured_at:new Date(start+72*H).toISOString()}).result;
+ const a=post('a',40,left),b=post('b',clicks,right);
+ if(bound)operation({action:'bind',aId:a.id,bId:b.id,confirmed:true});
+ if(close)operation({action:'close',decision,note:'人工确认，测试来源'});
+ await f.tick();
+ const rows=normalizeCatalog(table);
+ const {learnFromHistory}=await import('../cloud/mission-learning.mjs');
+ const read=(g=m.goal,list=rows)=>learnFromHistory(f.ops,f.ops.all('mission'),list,g,now);
+ return {f,m,j,rows,now,read,run:async()=>{
+   await f.handle({message_id:'om_target_2',content:missionExample.replace('执行','复测')});await f.flush();
+   return f.board().current;
+ }};
+}
+test('同商品同指标已核对的 A/B 决定进入下一轮排序，产品换行仍按三项身份匹配，拒绝旧快照和错绑',async t=>{
+ const {f,m,j,rows,read,run}=await learnFixture(t);
+ const scoped=read();
+ assert.equal(scoped.get(j.key).action,'repeat');
+ assert.equal(scoped.get(j.key).winner,'b');
+ assert.equal(read({...m.goal,target:20}).get(j.key).action,'reference');
+ const shuffled=normalizeCatalog([...table].reverse());
+ assert.deepEqual([...read(m.goal,shuffled).keys()],['C06']);
+ for(const key of ['shop','sku','productId'])assert.equal(read(m.goal,rows.map(r=>({...r,[key]:r[key]+'X'}))).size,0);
+ assert.equal(read({...m.goal,metric:'conversion'}).size,0);
+ const updated=await run();
+ assert.equal(updated.state,'waiting');
+ assert.equal(updated.jobs[0].key,j.key);assert.equal(updated.jobs[0].actual,j.actual);
+ assert.match(f.calls.find(c=>c.work.id===updated.jobs[0].workId&&c.work.module==='script').work.brief,/复测同类变量/);
+ assert.ok(updated.jobs[0].variableFromReview);
+ assert.equal(updated.decisions[0].lesson.planId,j.planId);
+ assert.match(JSON.stringify(f.sent.at(-1).card),/核对 C05 上轮实验/);
+ const doc=f.ops.get('business_workspace',j.workId);
+ doc.snapshots[0].orders=999;
+ f.ops.save('business_workspace',doc);assert.equal(read().size,0);
+ doc.snapshots[0].orders=8;doc.snapshots[0].result_id=j.scripts.a;
+ f.ops.save('business_workspace',doc);assert.equal(read().size,0);
+ assert.deepEqual(f.board().current.decisions,updated.decisions);
+});
+test('点击上升但每千次播放订单下降不能占优，保持与前次真实决定的链接',async t=>{
+ const {read,run,j}=await learnFixture(t,{right:2});
+ assert.equal(read().get(j.key).action,'defer');
+ const result=await run();
+ assert.ok(!result.decisions.find(c=>c.key===j.key).selected);
+ assert.equal(result.decisions.find(c=>c.key===j.key).lesson.planId,j.planId);
+});
+test('按人工决定改测变量，不能直接复用上次的胜出首句',async t=>{
+ const {read,run,j,f}=await learnFixture(t,{decision:'change'});
+ assert.equal(read().get(j.key).action,'change');
+ const result=await run();
+ assert.equal(result.jobs[0].actual,'proof');
+ assert.match(f.calls.find(c=>c.work.id===result.jobs[0].workId&&c.work.module==='script').work.brief,/改用另一类变量/);
+ assert.equal(result.jobs[0].variableFromReview,true);
+});
+test('明确暂停的同款不自动恢复，历史结果可回查',async t=>{
+ const {j,run}=await learnFixture(t,{decision:'pause'});
+ const result=await run();
+ assert.match(result.decisions.find(c=>c.key===j.key).reason,/暂停/);
+ assert.ok(!result.jobs.some(c=>c.key===j.key));
+});
+for(const [title,settings] of [
+ ['两组未绑定',{bound:false,decision:'pause'}],['尚未人工结束',{close:false}],['缺归因订单',{right:null}],
+ ['两组订单都为零',{left:0,right:0}],['差异不足',{clicks:41}]
+]){
+ test(title+'不补零、不自动形成正向反馈',async t=>{
+   const {read}=await learnFixture(t,settings);
+   assert.equal(read().size,0);
+ });
+}

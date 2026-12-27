@@ -11,6 +11,7 @@ import {planAngle} from '../public/creative-angle.js';
 import {saveRecord,lastRecord} from '../public/product-record.js';
 import {costSummary} from '../public/production-cost.js';
 import {parseProductRequest} from '../public/product-brief.js';
+import {restoreFromPlan,diagnose} from './mission-correction.mjs';
 
 const iso=()=>new Date().toISOString();
 const asText=x=>typeof x==='string'?x.trim():'';
@@ -212,7 +213,7 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
     ops.save('work',{...ops.work(id),status:next.kind==='repair'?'waiting_user':'ready',next:next.label+'。'+next.detail});
     return get(id);
   }
-  function begin({text,via,requestId,thread,actor,missionId},notify){
+  function begin({text,via,requestId,thread,actor,missionId,trial},notify){
     const parsed=typeof text==='string'&&text.length<=1800&&parseProductRequest(text);
     if(!parsed||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请提供新品名称、市场和任务要求。');
     const key=hash([via,requestId]);
@@ -223,10 +224,42 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
     if(scope){readStore(parsed,scope);parsed.storeScope=scope}
     const w=ops.createWork({...parsed,module:'needs',product_workflow:true});
     const item={...parsed,id:w.id,revision:w.revision,phase:'needs',created_at:w.created_at,via,
-      requestKey:key,thread,...(missionId?{missionId}:{}),events:[],drafts:[],research:null};
+      requestKey:key,thread,...(missionId?{missionId,trial}:{}),events:[],drafts:[],research:null};
     ops.save('work',{...w,market:parsed.market,platform:parsed.platform,agent_product:true,status:'running',next:'正在调研买家需求。'});
     log(item,missionId?'拾序 Agent':sourceName(via),missionId?'按经营目标建立作品':'提交新品',parsed.brief,{msg:requestId,actorKey:actor?hash(actor):undefined});
     return launch(item,notify,'',missionId);
+  }
+  function restore(id,missionId,version){
+    const item=read(id);
+    if(!item||!missionId||item.missionId!==missionId||!missionAllowed?.(missionId,id)||
+      !current(item)||active.has(id)||item.phase!=='done'||item.drafts.length!==version)
+      throw Error('原作品已变更，停止自动修正。');
+    const context=businessContext?.(id),store=storeView(item),last=item.drafts.at(-1);
+    if(context?.planId||context?.opening||!last||last.plan||last.storeRevision!==store?.revision||
+      JSON.stringify(last.factBasis||[])!==JSON.stringify((item.factNotes||[]).map(n=>n.id)))
+      throw Error('原方案已锁定或证据已变化，未自动改稿。');
+    const check=draftCheck(item,last);
+    if(check.ok)return;
+    const change=check.errors.join('；');
+    const source=last.motive?last:item.lastRepair&&item.drafts.findLast(d=>d.motive);
+    if(!source||source.storeRevision!==last.storeRevision||source.basis?.[0]!==item.research?.id||
+      JSON.stringify(source.factBasis)!==JSON.stringify(last.factBasis))return;
+    const {work}=stagePayload({...item,store,snapshots:context?.snapshots},'script',change,source.angle,false,[],true);
+    const fixed=restoreFromPlan(item,source,work);
+    if(!fixed)return;
+    const {structured,report,check:after,correction}=fixed;
+    const reason=correction.cause+'。按原底稿恢复'+correction.fields.join('、')+'，复核通过，未新增模型调用。';
+    const draft={...copy(source),id:'result-'+randomUUID(),created_at:iso(),version:version+1,
+      source:'shoot_plan',change:reason,structured,report,summary:reason,correction,
+      checked:{seconds:after.seconds,errors:after.errors,warnings:after.warnings},
+      comparison:compareCreativeDrafts(last,{structured,motive:source.motive})};
+    for(const field of ['receipt','check','model','overlap','changes','revisionNumber'])delete draft[field];
+    item.drafts.push(draft);
+    log(item,'拾序 Agent','按原底稿修复 · 第 '+draft.version+' 版',reason,
+      {resultId:draft.id,basis:[source.id,item.research.id],fromVersion:source.version});
+    const next=advice(item,context);
+    ops.save('work',{...ops.work(id),status:'ready',next:next.label+'。'+next.detail});
+    return get(id);
   }
   function revise({id,change='',via,version,requestId,actor,repair=false,rotate=false,missionId},notify){
     const item=read(id);
@@ -253,6 +286,11 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
       const check=draftCheck(item,draft);
       if(check.ok)throw Error('此版没有可修正的交付问题。');
       change=('仅修正以下检查发现的问题，其余分镜、商品证据与对照条件保持不变。'+check.errors.join('；')).slice(0,1000);
+      if(missionId){
+        if(item.missionId!==missionId||businessContext?.(id)?.planId||draft.storeRevision!==storeView(item)?.revision)
+          throw Error('原方案已锁定或本店反馈已更新，未继续重写。');
+        change=('问题为'+diagnose(check)+'。沿用本次购买问题，结尾仅做下一步核实动作。'+change).slice(0,1000);
+      }
     }
     if(item.phase==='done'&&(!change||change.length>1000))throw Error('请用 1 至 1000 字描述修改要求。');
     if(item.phase==='error'&&!change){change=item.lastChange||'';repair=!!item.lastRepair}
@@ -297,6 +335,11 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
         const input=stagePayload({...item,store,snapshots:context?.snapshots},kind,change,angle,locked,recent,repair);
         if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
+        if(script&&missionId&&item.trial&&['repeat','change'].includes(item.trial.action)){
+          input.work.brief+='\n同款上轮经人工核对，'+(item.trial.action==='repeat'?'这次复测同类变量。':'这次改用另一类变量。')+
+            (item.trial.variable==='proof'?'先准备一条共用开场，第二镜留下可叠加核对资料的空间。备选开场只作草稿，不用于本次实验。':
+              '两种首句共用同一画面，保持证明动作和结尾完全一致。')+'上一轮表现不能作为商品卖点。';
+        }
         const basis=input.previous_results.map(r=>r.id);
         log(item,'工作台','开始'+labels[kind],kind==='needs'?item.market+' · '+item.platform:
           '引用本作品调研，生成 '+item.creative_requirements.max_duration_seconds+' 秒探索稿。',{basis,inputHash:hash(input),goalId:context?.goalId,planId:context?.planId});
@@ -364,5 +407,5 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
   function storeFor({shop,sku,productId}){
     return storeView({market:'美国',platform:'TikTok',storeScope:{shop,sku,productId}});
   }
-  return {begin,revise,note,record,importStore,get,list,recover,storeFor};
+  return {begin,revise,restore,note,record,importStore,get,list,recover,storeFor};
 }
