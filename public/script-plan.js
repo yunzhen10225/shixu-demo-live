@@ -167,7 +167,7 @@ function planOpening(plan,m,first){
   }else if(m.key==='position'&&/上臂与下臂/.test(m.trigger)){
     pair('Locate the arm before ordering.','先看摆臂的位置。','Upper arm or lower arm?','要换上臂还是下臂？');
   }else if(m.key==='missing'&&/备件清单/.test(m.trigger)&&/not included|sold separately/i.test(m.proof)){
-    pair('One line is still blank.','备件清单上有一行还空着。','Ready to start the job?','开工前都备齐了吗？');
+    pair('One line is still blank.','备件清单上有一行还空着。','What might you need separately?','什么可能需要另备？');
   }else if(m.key==='space'&&/运输方式/.test(m.trigger)){
     pair('Picture a one-bag trip.','设想这趟只带一个包。','Worth taking a trailer?','值得为它带上拖车吗？');
   }else if(m.key==='finish'&&/亮面/.test(m.trigger)){
@@ -209,6 +209,8 @@ function sourceActions(plan,motive,beats){
     fix(2,[['Would you keep this finish?','你会选这种表面效果吗？'],['Step back to judge the finish.','退后看一看表面效果。']],'同一光线下展示未安装样件');
   }else if(key==='space'&&/旅行包的占地/.test(proof)){
     fix(1,[['How much room would that bag need?','这个包需要多大空间？'],['Start with the length and width of the bag.','先看包的长和宽。']],'只能看到占地轮廓，长宽与载重仍待核实');
+  }else if(key==='missing'&&/备件清单/.test(motive.trigger)&&/待确认清单/.test(motive.decision)){
+    fix(2,[['Mark that one item for a separate check.','把这一件标出来，单独核对是否需要。'],['Decide whether you need that item separately.','确认这一件是否需要另备。']],'待确认清单只增加原页明确点名的那一件');
   }else if(key==='drive'&&/改动记录/.test(motive.decision)){
     fix(2,[['Have a professional review those changes first.','先请专业人员核对这些改动。'],['Bring both records to a professional.','把两份记录一起交给专业人员核对。']],'改动项仍待专业人员确认');
   }else if(key==='market'){
@@ -289,10 +291,13 @@ export function reserveCaption(plan,angle,task){
     return redact(task);
   }
   plan.beats[1].visual=label.length?
-    '样件静置，指向商品说明中需要核对的接口类型。资料字幕由工作台另排，只展示核对位置。':
+    '将静置样件放在商品原页截图旁，圈出原页的接口要求。资料字幕由工作台另排，不展示插接结果。':
     '拍旧件标识与资料编号的核对位置，参考编号由工作台加在资料一侧。';
   if(plan.subtitle.length)plan.beats[1].visual+='。资料字幕「'+plan.subtitle.join('」「')+'」';
   plan.beats[1].voiceover=label.length?'What type of connector does your setup require?':'Read the two numbers side by side.';
+  if(label.length&&plan.motive?.key==='connector'){
+    Object.assign(plan.beats[1],{planned:true,voiceover_zh:'你现有的设备需要哪种接口？',visible_result:'只在商品原页截图上圈出接口条件，未实测适配'});
+  }
   return redact(task);
 }
 

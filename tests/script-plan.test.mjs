@@ -162,3 +162,20 @@ test('首镜留出决策问题，第二镜才揭示商品限定，补拍请求�
   assert.ok(shape[2].planned);
   assert.match(shape[2].visible_result,/请求/);
 });
+
+test('接口条件只展示商品原页，不能要求未提供的纸质说明书。配件另备问题独立于开工提醒',async()=>{
+  const {outline,reserveCaption}=await import('../public/script-plan.js');
+  const plan={title:'收纳篮',subtitle:['Check for a 2" Receiver'],seller:{cues:[],identifiers:[]},buyer:{question:'',scene:''},motive:{key:'connector',trigger:'看接口',proof:'读接口条件',decision:'拍下接口'}};
+  plan.beats=outline(plan,plan.motive,'en',plan.motive);
+  reserveCaption(plan,plan.motive,'英文短视频');
+  assert.equal(plan.beats[1].planned,true);
+  const script={shots:[{},{visual:'手持说明书展示实测结果'},{}]};
+  placeCaption({script_plan:plan},script);
+  assert.match(script.shots[1].visual,/原页截图.*Receiver/);
+  assert.doesNotMatch(script.shots[1].visual,/说明书/);
+  const m={key:'missing',trigger:'备件清单',proof:'Clip not included',decision:'记入待确认清单'};
+  const cuts=outline({...plan,subtitle:[m.proof]},m,'en',m);
+  assert.match(cuts[0].alternative.hook_line,/separately/);
+  assert.ok(cuts[2].planned);
+  assert.match(cuts[2].visible_result,/一件/);
+});
