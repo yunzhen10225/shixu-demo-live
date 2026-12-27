@@ -1,3 +1,4 @@
+import {scriptLabel} from './business.js';
 import {methods,coverage,videoIndex,computeMethodStats,recommendMethods,recommendStageSlots,STAGE_METHOD_GROUPS,STAGE_LABELS,STAGE_GROUP_DESC,methodsForStage} from './methods.js';
 import {tiers,kinds,active,matched,checks,chooseMethods,stagePickedMethods,buildAutoStrategyFromNeeds,experiments,pairText,reviewSnapshot} from './flow.js';
 import {processDialog,comparisons,clock} from './process-view.js';
@@ -58,7 +59,7 @@ function collection(w,idx,lesson=false){
     <p class="hint">只保存在当前浏览器。选入具体方向后，生成时才会使用。</p>`,lesson?'保存为待复测':'收藏'));
 }
 export function versionSelect(rid,state=ctx.getState(),cloud=false){
-  return select('result_id','绑定脚本版本',{...(cloud?{}:{'':'暂不关联，仅保存数据'}),...Object.fromEntries(state.results.filter(x=>x.module==='script'&&!x.failed&&state.works.some(w=>w.id===x.workId)).map(r=>[r.id,(state.works.find(w=>w.id===r.workId)?.title||'')+' · v'+r.revision+' · '+(r.structured?.hook_line||r.summary||'').slice(0,26)]))},rid||'');
+  return select('result_id','绑定脚本版本',{...(cloud?{}:{'':'暂不关联，仅保存数据'}),...Object.fromEntries(state.results.filter(x=>x.module==='script'&&!x.failed&&state.works.some(w=>w.id===x.workId)).map(r=>[r.id,(state.works.find(w=>w.id===r.workId)?.title||'')+' · '+scriptLabel(state,r)+(r.mode==='experiment'?'':' · '+(r.structured?.hook_line||r.summary||'').slice(0,26))]))},rid||'');
 }
 function direction(w,action,fromSelection){
   const state=ctx.getState(), prior=w.strategy||{}, branch=action!=='plan';

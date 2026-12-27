@@ -51,6 +51,59 @@ test('飞书同一作品持久化目标、实验脚本和过程，不覆盖主�
   assert.doesNotMatch(JSON.stringify(read()),/conversation|requestKey|actorKey/);
 });
 
+test('视频链接只提供当前实验的两组稿和最新独立稿，分镜版号与组别跨入口一致',async()=>{
+  const {scriptLabel,publicationScripts}=await import('../public/business.js');
+  const {cloudPanel}=await import('../public/cloud-business.js');
+  const {versionSelect}=await import('../public/desk.js');
+  const workId='one';
+  const draft={id:'d2',workId,module:'script',revision:4,exploratory:true,version:2};
+  const a={id:'a',workId,planId:'p',module:'script',mode:'experiment',group:'a',revision:5,stale:true};
+  const b={...a,id:'b',group:'b',revision:6};
+  const plan={id:'p',sourceVersion:2,sourceDraftId:draft.id,scripts:{a:a.id,b:b.id}};
+  const old={...a,id:'old',planId:'before',revision:2};
+  const d1={...draft,id:'d1',version:1,revision:1,stale:true};
+  const state={works:[{id:workId,title:'示例'}],results:[draft,d1,old,b,a,{...a,id:'wrong',workId:'other',stale:false}],
+    business:[{workId,plans:[plan,{id:'before',sourceDraftId:d1.id,sourceVersion:1,scripts:{a:'old'}}]}],
+    snapshots:[{result_id:b.id,video_id:'demo'}],references:[],process_events:[]};
+  const options=()=>publicationScripts(state,workId).map(r=>r.id);
+  assert.deepEqual(options(),['a','b','d2']);
+  assert.equal(scriptLabel(state,a),'分镜第 2 版 · A 组');
+  assert.equal(scriptLabel(state,b),'分镜第 2 版 · B 组');
+  assert.equal(scriptLabel(state,old),'分镜第 1 版 · A 组');
+  assert.match(versionSelect('a',state,true),/value="a" selected>示例 · 分镜第 2 版 · A 组/);
+  assert.match(cloudPanel(state),/分镜第 2 版 · B 组 · demo/);
+  assert.doesNotMatch(scriptLabel(state,{...a,id:'wrong'}),/分镜第 2 版/);
+  b.failed=true;assert.deepEqual(options(),['a','d2']);
+  plan.closed={decision:'pause'};assert.deepEqual(options(),['d2']);
+});
+
+test('公开链接读到的播放量只归到选中的执行稿，不继承目标来源，不补造点击与订单',async t=>{
+  const {businessRequest}=await import('../cloud/business-route.mjs');
+  const {publicationScripts}=await import('../public/business.js');
+  const {open,id,read,action}=await setup(t);
+  action({action:'goal',goal});
+  const saved=action({action:'plan',plan}).state.business[0];
+  action({action:'scripts',planId:saved.plans[0].id,before:'准备好样品',after:'放下水碗'});
+  const [a,b]=publicationScripts(read(),id);
+  const submit=async(r,traffic_source)=>{
+    const now=new Date().toISOString();
+    const url='https://www.tiktok.com/@store/video/'+(r.group==='a'?'123456789011':'123456789012');
+    const body={kind:'social',body:{url,use:'publication',result_id:r.id,traffic_source}};
+    const request=new Request('https://example.org/agent?id='+id,{method:'POST',body:JSON.stringify(body)});
+    return businessRequest(request,open(),{},x=>x,async link=>({url:link,video_id:link.split('/').pop(),author:'store',
+      platform:'TikTok',mode:'tiktok_public',views:500,posted_at:now,published_at:now,captured_at:now}));
+  };
+  const first=await submit(a,'');
+  assert.equal(first.result?.result_id,a.id,first.error);
+  assert.equal(first.result.traffic_source,'未知');
+  assert.equal(first.result.views,500);
+  assert.ok(first.result.product_clicks==null&&first.result.orders==null);
+  const second=await submit(b,'自然推荐');
+  assert.equal(second.result?.result_id,b.id,second.error);
+  assert.equal(second.result.traffic_source,'自然推荐');
+  assert.equal(read().snapshots.length,2);
+});
+
 test('历史观察保留缺项与真实零值，不能成为实验样本或写入归因字段',async t=>{
   const {read,post,action,result_id}=await setup(t);
   action({action:'goal',goal});

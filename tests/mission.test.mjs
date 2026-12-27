@@ -337,6 +337,36 @@ test('行为线索看已发生的动作。未采取的做法、愿望或仅有�
   assert.equal(rankChoices([example],1).decisions[0].local,1);
 });
 
+test('时间和位置不算替代选择。买了但装不上，保留下单与退换原因',async()=>{
+  const {buyerChoice}=await import('../cloud/mission-planner.mjs');
+  const level=(s,m='ctr')=>buyerChoice(s,m).level;
+  assert.equal(level('I bought it over the weekend.'),3);
+  assert.equal(level('I used it over the rear bumper.'),2);
+  assert.equal(level('I chose this over the other kit.'),4);
+  assert.equal(level('I used one instead of a trailer.'),4);
+  for(const s of ['I bought the cover, but it didn’t fit.', 'We ordered this and it did not fit.', '我昨天买了，没装上。']){
+    assert.equal(level(s),3,s);
+    assert.equal(level(s,'conversion'),4,s);
+  }
+  assert.equal(level('I used this twice. It never fit.','conversion'),4);
+  assert.equal(level('It didn’t fit.','conversion'),3);
+  assert.equal(level('I bought the cover. I would have preferred a kit instead of this.'),3);
+  assert.equal(level('I never had to return this cover.','conversion'),0);
+  assert.equal(level("If it didn't fit I would send it back.",'conversion'),0);
+  assert.equal(level('I did not buy the cover.','ctr'),0);
+  assert.equal(level('我还没有下单，如果装不上就要退货。','conversion'),0);
+  assert.equal(level('我不确定，如果买错就得退货。','conversion'),0);
+});
+test('优先保留已发生的买家行为，假设中的退货或替换不抢在前面',async()=>{
+  const {readSignals}=await import('../public/buyer-signals.js');
+  const s=readSignals({brief:[
+    '同类评论：I would have switched to a basket instead of the trailer.｜https://example.org/1',
+    '同类评论：I bought one, but it did not fit.｜https://example.org/2',
+    '同类评论：如果我下单了，到手不合适就退货。｜https://example.org/3'
+  ].join('\n')});
+  assert.deepEqual(s.quotes.map(q=>[q.source.slice(-1),q.action]),[['2',true],['1',false],['3',false]]);
+});
+
 test('已定底稿能修复的错误不再调用模型，原稿、来源、两条开头和另一个作品不被替换',async t=>{
  const feedback='I find myself using it instead of hooking up my old trailer.';
  const rows=table.map(r=>({...r,title:'示范拖挂载物篮 '+r.sku.slice(-1),material:'资料：Foldable cargo basket. Check for a 2" Receiver.\n同类评论：'+feedback+'｜https://example.org/review'}));

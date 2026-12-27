@@ -25,6 +25,26 @@ export function researchMaterial(brief){
  }).join('\n');
 }
 const behavior=/下单|购买|退货|退回|放弃|加购|换货|弃购|取消|动手|重装|改装|改过|沿用|使用|复用|更换|退订|换过|ordered|bought|returned|swapped|replaced|purchased|cancelled|using|reus(?:e|ed)|modified|had to|instead of|driven|switched|stopped using|removed/i;
+// An intention or a negated purchase is not an action. A failed fit is an
+// observed outcome. Keep the original quote intact for inspection.
+const uncertain=/\b(?:if|maybe|might|would|could|wish|planning to|haven't|(?:never|didn't|did not)(?! (?:fit|work|fix|line up)\b))\b|假如|如果|打算|考虑买|没(?:有)?(?:买|下单|退货|使用)|不确定/i;
+const firstPerson=/\b(?:i|we)(?:'ve)? (?:just |already |also |often |actually |usually |ended up |have |had )?(find myself using|ordered|bought|purchased|chose|swapped|replaced|returned|used|switched|cancelled|had to|stopped using|picked|got|was using|went with)\b|我(?:们)?(?:刚刚?|已经|之前|当时|后来|改为|昨天|今天)?(下单|购买|买了|买错|用过|用了|换了|换成|退了|退货|取消|选了|改用)/ig;
+const shopping=/^(?:ordered|bought|purchased|chose|went with|picked|下单|购买|买了|买错|选了)$/i;
+const explicitTrade=/\b(?:instead of|rather than|switched from|no longer have to|over (?:the other|a different|another))\b|改用|取代|不用再|不再用|换成/i;
+const obstacle=/\b(?:had to|returned|cancelled|keeps? (?:popping|coming back)|(?:didn't|did not|never) (?:fit|work|fix|line up)|modified|wrong (?:item|size|model))\b|退货|买错|返工|不合适|装不上|没装上|不得不|仍然/i;
+export function buyerActions(quote){
+  const result={person:false,trade:false,order:false,issue:false,action:false,uncertain:false};
+  for(const line of text(quote).normalize('NFKC').replace(/’/g,"'").split(/[.!?。;\n]|\bbut\b|但是|不过/i)){
+    if(uncertain.test(line)){result.uncertain=true;continue}
+    const verbs=Array.from(line.matchAll(firstPerson),m=>m[1]||m[2]);
+    result.person||=verbs.length>0;
+    result.trade||=verbs.length>0&&explicitTrade.test(line);
+    result.order||=verbs.some(v=>shopping.test(v));
+    result.issue||=obstacle.test(line);
+    result.action||=verbs.length>0||behavior.test(line);
+  }
+  return result;
+}
 function suppliedStats(row){
  const fields=row.split(/[｜|]/).map(x=>x.trim());
  const [video_id,captured_at,counts]=fields;
@@ -48,7 +68,7 @@ export function readSignals(item,snapshots=[]){
    if(!source||key.length<3||quote.length>300||sensitive.test(quote)){unlinked++;return}
    if(seen.has(key)||quotes.length>=32)return;
    seen.add(key);
-   quotes.push({scope,quote,source,channel,action:behavior.test(quote)});
+   quotes.push({scope,quote,source,channel,action:buyerActions(quote).action});
  }
  function keep(row,origin){
    if(!row||row.demo||!row.video_id||!isCount(row.views)||!Number.isFinite(Date.parse(row.captured_at)))return;

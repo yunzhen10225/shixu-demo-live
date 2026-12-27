@@ -2,7 +2,7 @@ import {proofExperiment} from './purchase-direction.js';
 import {cloudPanel} from './cloud-business.js';
 import {diagnoseSamples} from './business-engine.js';
 import {comparePair} from './business-experiment.js';
-import {sessionDiagnosis,alignedDiagnosis,current,sessions,metrics,tests,variables,channels,decisions,measure,describeGoal,num,amount,candidateRows,prettyPlan} from './business.js';
+import {sessionDiagnosis,alignedDiagnosis,current,sessions,metrics,tests,variables,channels,decisions,measure,describeGoal,num,amount,candidateRows,prettyPlan,scriptLabel} from './business.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const stamp=at=>new Date(at).toLocaleString('zh-CN',{hour12:false});
@@ -86,12 +86,12 @@ function scriptsForm(p,proposal){
 function scriptPair(state,p,active){
   if(!p?.scripts)return '';
   const scripts=['a','b'].map(k=>state.results.find(r=>r.id===p.scripts[k]));
-  return `<div class="biz-scripts">${scripts.map((r,i)=>r?`<div><details><summary>查看 ${i?'B':'A'} 组执行稿 · v${esc(r.revision)}</summary><p>${esc(r.report)}</p></details>
+  return `<div class="biz-scripts">${scripts.map((r,i)=>r?`<div><details><summary>查看${esc(scriptLabel(state,r))}执行稿</summary><p>${esc(r.report)}</p></details>
     ${active?button(i?'recordB':'recordA','记录 '+(i?'B':'A')+' 组数据'):''}</div>`:'').join('')}</div>
     ${p.scripts.evidence?`<details><summary>商品与调研依据</summary><p>${esc(p.scripts.evidence)}</p></details>`:''}`;
 }
-function bindForm(rows,p){
-  const choices=which=>`<label class="field">${which.toUpperCase()} · ${esc(p[which])}<select name="${which}Id" required><option value="">选择本组视频</option>${rows.filter(r=>!p.scripts||r.script.id===p.scripts[which]).map(({snap:s,script:r})=>option(s.id,[s.video_id,'v'+r.revision,s.account,s.traffic_source,stamp(s.published_at)].join(' · '),p[which+'Id'])).join('')}</select></label>`;
+function bindForm(state,rows,p){
+  const choices=which=>`<label class="field">${which.toUpperCase()} · ${esc(p[which])}<select name="${which}Id" required><option value="">选择本组视频</option>${rows.filter(r=>!p.scripts||r.script.id===p.scripts[which]).map(({snap:s,script:r})=>option(s.id,[s.video_id,scriptLabel(state,r),s.account,s.traffic_source,stamp(s.published_at)].join(' · '),p[which+'Id'])).join('')}</select></label>`;
   return `<form class="biz-form" data-business-form="bind">${choices('a')}${choices('b')}
     <p class="hint">仅列出目标范围内满 72 小时的合格记录。两组应同平台、同账号、同来源，观察时长相差不足 1 小时。付费实验需同币种、等额投放。</p>
     <label class="biz-check"><input type="checkbox" name="confirmed" required>我已核对两条成片，仅改变了「${variables[p.variable]}」，其余内容和投放条件一致。</label>
@@ -135,7 +135,7 @@ function planDetails(p){
 }
 function historyView(state,id){
   return `<details class="surface biz-history"><summary>目标版本、诊断与实验记录</summary>
-    ${sessions(state,id).map(s=>`<section><h3>v${s.version} · ${esc(describeGoal(s.goal))}</h3>
+    ${sessions(state,id).map(s=>`<section><h3>目标第 ${s.version} 版 · ${esc(describeGoal(s.goal))}</h3>
     <small>${stamp(s.at)}　${s.goal.budget!=null?'预算 '+num(s.goal.budget)+' '+s.goal.currency:''} ${esc(s.goal.note)}</small>
     ${s.plans.map(p=>`<details><summary>${stamp(p.createdAt)}　${p.closed?decisions[p.closed.decision]:s.plans.some(v=>v.previousPlanId===p.id)?'原试拍稿 · 已留档':p.previousPlanId?'修订版 · 锁定实验':'锁定实验'}</summary>
       ${planDetails(p)}${scriptPair(state,p,false)}${p.pairs.map(pair=>`<div>${stamp(pair.at)} · ${pair.records.map(r=>esc(r.video_id)).join(' / ')}${compareView(p,pair.outcome)}</div>`).join('')}
@@ -207,7 +207,7 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
       <div class="actions">${active&&!p.scripts&&!p.pairs.length?button('scripts','组合两版执行稿',!script):''}${pairReady?button('bind',p.aId?'重新核对两组':'选择 A / B 视频',!c):''}${data}
         ${view.cloud?'<a class="small-link" href="#cloud-records">查看发布记录</a>':'<button class="small-link" data-route="diagnosis">查看发布记录</button>'}</div></section>
       <details class="surface"><summary>本轮数据依据 · ${rows.length} 条</summary><p>按发布时间筛选，每条视频取满 72 小时后的首份合格记录。广告费只反映这些记录，不代表账户实时消耗。</p>
-      ${rows.map(({snap:r,script})=>`<p>${esc(r.video_id)} · v${esc(script.revision)} · ${esc(r.account)} · ${esc(r.traffic_source)} · 采集于 ${stamp(r.captured_at)}<br>播放 ${num(r.views)}　点击 ${num(r.product_clicks)}　归因订单 ${num(r.orders)}　成交额 ${num(r.gmv)}　广告费 ${num(r.ad_cost)} ${esc(r.currency||'未标币种')}</p>`).join('')}</details>
+      ${rows.map(({snap:r,script})=>`<p>${esc(r.video_id)} · ${esc(scriptLabel(state,script))} · ${esc(r.account)} · ${esc(r.traffic_source)} · 采集于 ${stamp(r.captured_at)}<br>播放 ${num(r.views)}　点击 ${num(r.product_clicks)}　归因订单 ${num(r.orders)}　成交额 ${num(r.gmv)}　广告费 ${num(r.ad_cost)} ${esc(r.currency||'未标币种')}</p>`).join('')}</details>
       ${panel}${historyView(state,w.id)}</div>`;
   }
   document.addEventListener('change',e=>{
@@ -238,7 +238,7 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
       form.elements.result_id.value=id;
       form.elements.account.value=s.goal.account;
       form.elements.currency.value=s.goal.currency;
-      form.elements.traffic_source.value=({organic:'自然推荐',paid:'广告'})[s.goal.traffic]||'';
+      form.elements.traffic_source.placeholder='按发布后台核实，未知可留空';
       return;
     }
     if(key==='record')return snapshotForm(state.results.find(r=>r.module==='script'&&r.workId===w.id&&!r.stale&&!r.failed)?.id);
@@ -252,7 +252,7 @@ export function createBusiness({getState,view,api,modal,toast,refresh,render,sna
     const draft=selectedId&&state.results.find(r=>r.workId===w.id&&r.id===selectedId&&r.module==='script'&&(key==='scripts'||!r.stale));
     const proposal=proofExperiment(draft);
     if(key==='plan'&&selectedId&&!proposal){toast('脚本已更新，请从最新分镜重新打开实验设计。');return}
-    modal(title,key==='scripts'?scriptsForm(p,proposal):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d,proposal):key==='bind'?bindForm(candidateRows(state,s,d),p):closeForm(p,!!view.cloud));
+    modal(title,key==='scripts'?scriptsForm(p,proposal):key==='goal'?goalForm(s?.goal,!!view.cloud):key==='plan'?planForm(d,proposal):key==='bind'?bindForm(state,candidateRows(state,s,d),p):closeForm(p,!!view.cloud));
     const form=document.querySelector('#dialog [data-business-form]');
     if(key==='goal')syncGoal(form);
     form.onsubmit=async ev=>{

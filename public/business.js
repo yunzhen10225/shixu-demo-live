@@ -1,7 +1,7 @@
 import {validateGoal,diagnose} from './business-engine.js';
 import {proofExperiment,openingExperiment} from './purchase-direction.js';
 import {compareExperiment,validatePlan} from './business-experiment.js';
-import {record} from './process-log.js';
+import {record,version} from './process-log.js';
 import {selectReviewSamples} from './review-samples.js';
 
 export const metrics={orders:'视频归因订单',profit:'贡献利润',ctr:'商品点击率',conversion:'点击后下单率',share:'市场订单占比估算'};
@@ -14,6 +14,25 @@ export const unit=g=>g.metric==='profit'?' '+g.currency:g.metric==='orders'?' �
 export const amount=(g,v)=>v==null?'未知':num(v)+unit(g);
 export const sessions=(state,id)=>(state.business||[]).filter(x=>x.workId===id);
 export const current=(state,id)=>sessions(state,id)[0];
+// A and B have distinct result IDs but use the same numbered storyboard.
+export function scriptLabel(state,r){
+  if(r?.mode==='experiment'&&['a','b'].includes(r.group)){
+    const plan=sessions(state,r.workId).flatMap(s=>s.plans||[]).find(p=>p.id===r.planId&&p.scripts?.[r.group]===r.id);
+    const source=plan?.sourceDraftId&&Number.isSafeInteger(plan.sourceVersion)&&plan.sourceVersion>0?
+      '分镜第 '+plan.sourceVersion+' 版':version(r);
+    return source+' · '+r.group.toUpperCase()+' 组';
+  }
+  return r?.exploratory&&Number.isSafeInteger(r.version)?'分镜第 '+r.version+' 版 · 探索稿':version(r);
+}
+export function publicationScripts(state,id){
+  const plan=current(state,id)?.plans?.[0];
+  const scripts=state.results.filter(r=>r.workId===id&&r.module==='script'&&!r.failed);
+  // Trial outputs are deliberately stale for generation. Their locked IDs
+  // are still the correct attribution targets until the experiment closes.
+  const pair=plan?.scripts&&!plan.closed?['a','b'].map(group=>scripts.find(r=>r.mode==='experiment'&&
+    r.planId===plan.id&&r.group===group&&r.id===plan.scripts[group])).filter(Boolean):[];
+  return [...pair,...scripts.filter(r=>!r.stale&&r.mode!=='experiment')];
+}
 export const describeGoal=g=>metrics[g.metric]+' '+amount(g,g.target)+' · '+g.start+' 至 '+g.end+' · '+channels[g.traffic]+(g.account?' · '+g.account:'');
 export const prettyPlan=p=>[variables[p.variable]+' · '+p.hypothesis,'A · '+p.a,'B · '+p.b,
   tests[p.metric]+' · 每组至少 '+num(p.minSample)+(p.metric==='conversion'?' 次点击':' 次播放')+' · 最小差异 '+num(p.minLift)+' 个百分点'];
@@ -122,7 +141,7 @@ export function businessAction(state,body,now=Date.now(),operator='人工'){
         state.results.unshift(...versions);
         w.revision=versions[1].revision;
         w.updated_at=at;
-        for(const r of versions)record(state,w,operator,'登记实验执行稿 · '+r.group.toUpperCase()+' · v'+r.revision,
+        for(const r of versions)record(state,w,operator,'登记实验执行稿 · '+scriptLabel({business:[session]},r),
           [r.report,evidence,'经营实验用稿，未运行生成或通过制作检查。'],{result_id:r.id,output_id:r.id});
       }else if(action==='bind'){
         const {aId,bId,confirmed}=body;

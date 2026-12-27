@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {candidate,targetName,missionBrief} from '../public/mission.js';
+import {buyerActions} from '../public/buyer-signals.js';
 import {scriptPlan} from '../public/script-plan.js';
 import {purchaseDirection} from '../public/purchase-direction.js';
 import {parseProductRequest} from '../public/product-brief.js';
@@ -29,20 +30,15 @@ export function candidates(rows,products,lessons=new Map()){
 // Only a source attached to this buyer question can affect the decision.
 // A comment about another product cannot become a conversion or a store order.
 export function buyerChoice(quote,metric){
-  const s=String(quote||'').normalize('NFKC').replace(/’/g,"'").trim();
   const cue=(level,label)=>({level,label});
-  if(!s)return cue(0,'尚无能对应到这个问题的原话');
-  if(/\b(?:if|maybe|might|would|could|wish|planning to|haven't|never|didn't|did not|haven't yet)\b|假如|如果|打算|考虑买|没买|没有买|不确定/i.test(s))
-    return cue(0,'意向或假设，未确认实际选择');
-  const person=/\b(?:i|we)(?:'ve)? (?:just |already |also |often |actually |usually |ended up |have |had )?(?:find myself using|ordered|bought|purchased|chose|swapped|replaced|returned|used|switched|cancelled|had to|stopped using|picked|got|was using|went with)\b|我(?:们)?(?:刚刚?|已经|之前|当时|后来|改为)?(?:下单|购买|买了|用过|用了|换了|换成|退了|退货|取消|选了|改用)/i.test(s);
-  const trade=person&&/\b(?:instead of|rather than|over the|switched from|no longer have to)\b|改用|取代|不用再|不再用|换成/i.test(s);
-  const order=person&&/\b(?:ordered|bought|purchased|chose|went with|picked)\b|下单|购买|买了|选了/i.test(s);
-  const issue=/\b(?:had to|returned|cancelled|keeps? (?:popping|coming back)|didn't fit|modified|wrong (?:item|size|model))\b|退货|买错|返工|不合适|不得不|仍然/i.test(s);
+  if(!String(quote||'').trim())return cue(0,'尚无能对应到这个问题的原话');
+  const {person,trade,order,issue,uncertain}=buyerActions(quote);
   if(metric==='conversion'&&issue)return cue(person?4:3,'记录了实际障碍，可检验能否减少误购');
   if(trade)return cue(4,'买家说清了用什么替代哪种做法');
   if(order)return cue(3,'买家说清了自己选购或下单的动作');
   if(person)return cue(2,'买家描述了自己的使用或更换动作');
   if(issue)return cue(1,'有具体困难，尚不清楚下单时如何取舍');
+  if(uncertain)return cue(0,'意向或假设，未确认实际选择');
   return cue(0,'只看到评价或场景，购买动作待核实');
 }
 function describe(c,metric){

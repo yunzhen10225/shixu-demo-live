@@ -1,10 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import {businessAction,creativeGoal,describeGoal,sessionDiagnosis} from '../public/business.js';
+import {scriptLabel,businessAction,creativeGoal,describeGoal,sessionDiagnosis} from '../public/business.js';
 import {snapshot} from '../public/flow.js';
 import {parseMetrics} from '../public/metric-input.js';
 import {demo} from '../public/attribution.js';
 import {selectReviewSamples} from '../public/review-samples.js';
-import {record,snapshotNotes,version} from '../public/process-log.js';
+import {record,snapshotNotes} from '../public/process-log.js';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 const clean=v=>typeof v==='string'?v.trim():'';
@@ -62,7 +62,7 @@ function addSnapshot(state,work,body,platformData=false){
   }
   state.snapshots=[next,...other];
   markPublication(script,state);
-  record(state,work,platformData?'拾序 Agent':'人工',platformData?'读取发布数据 · '+version(script):(replace?'补充发布数据 · ':'录入发布数据 · ')+version(script),
+  record(state,work,platformData?'拾序 Agent':'人工',platformData?'读取发布数据 · '+scriptLabel(state,script):(replace?'补充发布数据 · ':'录入发布数据 · ')+scriptLabel(state,script),
     snapshotNotes(next),{result_id:script.id,import_id:next.id,snapshot_id:next.id});
   if(state.business[0])state.business[0].token=randomUUID();
   return next;

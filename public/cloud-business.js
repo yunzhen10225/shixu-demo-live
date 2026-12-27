@@ -1,3 +1,4 @@
+import {publicationScripts,scriptLabel} from './business.js';
 import {cloudRequest,signIn,projectUrl} from './product-agent.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const stamp=v=>new Date(v).toLocaleString('zh-CN',{hour12:false});
@@ -7,7 +8,8 @@ const attr=(key,label,extra='')=>`<label class="field">${label}<input name="${ke
 
 export function cloudPanel(state){
   const {references,process_events,snapshots}=state;
-  const version=id=>'v'+state.results.find(r=>r.id===id)?.revision;
+  const version=id=>scriptLabel(state,state.results.find(r=>r.id===id));
+  const title=e=>e.result_id&&e.title?.startsWith('登记实验执行稿 · ')?'登记实验执行稿 · '+version(e.result_id):e.title;
   return `<section class="surface biz stack" id="cloud-records">
     <div class="between"><h2>视频数据</h2><div class="actions">
     <button type="button" class="btn small" data-import="archive">录入历史数据</button>
@@ -20,7 +22,7 @@ export function cloudPanel(state){
        播放 ${num(r.views)}　${r.avg_watch_seconds!=null?'平均观看 '+num(r.avg_watch_seconds)+' 秒　':''}${r.completion_rate!=null?'完播率 '+num(r.completion_rate)+'%　':''}${r.likes!=null?'赞 '+num(r.likes)+'　':''}${r.comments!=null?'评论 '+num(r.comments)+'　':''}${r.shares!=null?'分享 '+num(r.shares)+'　':''}
        <small>${r.mode==='manual_archive'?'手动录入 · '+esc(r.origin):r.mode==='tiktok_public'?'TikTok 公开页':'SandBase 公开数据'}</small></p>`).join('')}</div>
     <details id="cloud-log"><summary>经营过程与归因 · ${process_events.length} 条</summary>
-    ${[...process_events].reverse().map(e=>`<p><b>${esc(e.title)}</b>　${esc(e.actor)} · ${stamp(e.at)}<br>${e.notes.map(esc).join('<br>')}</p>`).join('')}</details>
+    ${[...process_events].reverse().map(e=>`<p><b>${esc(title(e))}</b>　${esc(e.actor)} · ${stamp(e.at)}<br>${e.notes.map(esc).join('<br>')}</p>`).join('')}</details>
   </section>`;
 }
 
@@ -71,7 +73,7 @@ export function cloudDesk({view,modal,render,toast,snapshotForm}){
   }
   function open(kind){
     const archived=kind==='archive';
-    const scripts=data.results.filter(s=>s.module==='script'&&!s.failed&&!s.stale);
+    const scripts=publicationScripts(data,view.cloud);
     modal(archived?'录入历史数据':'读取公开视频',`<form id="cloud-source">
       ${attr('url','TikTok 或 Instagram 视频链接','type="url" required placeholder="https://…"')}
       ${archived?`${attr('title','视频名称','required maxlength="110"')}${attr('origin','数据来源','required maxlength="180" placeholder="例如，账号后台导出表和行号"')}
@@ -79,11 +81,20 @@ export function cloudDesk({view,modal,render,toast,snapshotForm}){
         ${attr('avg_watch_seconds','平均观看（秒）','type="number" min="0" step="any"')}${attr('completion_rate','完播率（%）','type="number" min="0" max="100" step="any"')}</div>
         <p class="hint">仅作历史参考，缺失指标请留空。</p>`:
         `<label class="field">数据用途<select name="result_id"><option value="">历史参考，不计入本次脚本</option>
-        ${scripts.map(r=>`<option value="${esc(r.id)}">本次发布 · v${esc(r.revision)} ${esc((r.structured?.hook_line||r.summary||'').slice(0,35))}</option>`).join('')}</select></label>
-        <p class="hint">只有确认使用了对应脚本的成片才能选「本次发布」。读取可能消耗一次平台查询额度。</p>`}
+        ${scripts.map(r=>`<option value="${esc(r.id)}">本次发布 · ${esc(scriptLabel(data,r))} ${esc((r.structured?.hook_line||'').slice(0,35))}</option>`).join('')}</select></label>
+        <label class="field" data-source-field hidden>流量来源（按后台核实）<select name="traffic_source" disabled>
+          <option value="">未核实，暂不归因</option><option>自然推荐</option><option>广告</option></select></label>
+        <p class="hint">按实际成片选组。公开链接通常没有点击和订单，需另行补录。读取可能消耗一次平台查询额度。</p>`}
       <p role="alert" class="biz-error"></p><div class="form-foot"><button type="button" data-close class="btn">取消</button>
       <button class="btn primary" type="submit">${archived?'保存历史参考':'读取并保存'}</button></div></form>`);
     const form=document.getElementById('cloud-source');
+    if(!archived){
+      const {result_id,traffic_source}=form.elements;
+      result_id.onchange=()=>{
+        form.querySelector('[data-source-field]').hidden=traffic_source.disabled=!result_id.value;
+        traffic_source.value='';
+      };
+    }
     form.onsubmit=async e=>{
       e.preventDefault();
       const btn=form.querySelector('[type=submit]');btn.disabled=true;
