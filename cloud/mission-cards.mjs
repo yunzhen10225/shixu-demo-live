@@ -1,4 +1,4 @@
-import {goalText,stateText,missionExample} from '../public/mission.js';
+import {goalText,stateText,missionExample,selectionNotes} from '../public/mission.js';
 const origin='https://shixu-demo-live.vercel.app/';
 const plain=content=>({tag:'plain_text',content});
 const block=content=>({tag:'div',text:plain(content)});
@@ -13,10 +13,12 @@ export function missionCard(m){
   const no=m.id.slice(-6);
   const lines=[block(goalText(m.goal)+'\n'+m.goal.start+' 至 '+m.goal.end+' · 北京时间 · 编号 '+no)];
   if(m.state==='planning')lines.push(block('正在比较 '+m.total+' 款，最多选 '+m.goal.limit+' 款。逐款调研和写稿，记录单变量实验。仅做试拍准备。'));
+  if(m.tieNote&&!m.ambiguous)lines.push(block(m.tieNote));
   for(const j of m.jobs){
     const pick=m.decisions.find(c=>c.key===j.key);
+    const {why,counter}=selectionNotes(pick);
     const note=j.error||j.follow?.next||j.step;
-    lines.push(block([pick.key+'  '+j.title,'选它的原因 · '+pick.why,'还要核实 · '+pick.counter,
+    lines.push(block([pick.key+'  '+j.title,'要测什么 · '+why,'还要核实 · '+counter,
       j.hypothesis||'',note,j.follow?.newStore?'本店反馈有更新，已锁定的实验保持原样。':'',j.follow?.revised?'有新稿，实验仍对应第 '+j.version+' 版。':''].filter(Boolean).join('\n')));
     if(j.workId)lines.push(link('查看 '+pick.key+' 的调研、分镜与依据','assistant&product='+j.workId));
     if(j.planId)lines.push(link('查看 '+pick.key+' 的 A/B 执行稿与数据','business&cloud='+j.workId));
@@ -24,6 +26,8 @@ export function missionCard(m){
   if(m.error)lines.push(block(m.error));
   if(m.jobs.length)lines.push(block('共比较 '+m.total+' 款。每款单独对照，未核实的反馈只用于提出假设。'));
   lines.push(link('查看选品理由与全部进度','assistant&mission='+m.id));
-  if(m.state!=='closed')lines.push(block('私聊发送「经营进度 '+no+'」或「'+(['blocked','paused'].includes(m.state)?'继续':'暂停')+'经营任务 '+no+'」。'));
+  if(m.ambiguous)lines.push(link('更新候选表','assistant&mission=manage'));
+  if(m.state==='blocked'&&m.jobs.some(j=>j.repaired&&j.error))lines.push(block('继续任务将对未通过的脚本再修正一次，按实际用量计费。'));
+  if(m.state!=='closed'&&!m.ambiguous)lines.push(block('私聊发送「经营进度 '+no+'」或「'+(['blocked','paused'].includes(m.state)?'继续':'暂停')+'经营任务 '+no+'」。'));
   return card(stateText(m.state),lines,m.state==='blocked'?'orange':m.state==='review'?'green':'blue');
 }

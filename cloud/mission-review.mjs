@@ -42,10 +42,11 @@ export function observe(state,job,g,now){
   const expired=now>=endTime(g);
   if(!selected.length)return expired?waiting('expired','目标窗口已结束，尚未登记对应 A/B 成片。结果未知。'):
     waiting('shoot','核实样品与执行稿，发布后分别登记 A、B 视频和发布时间。');
-  const {rows}=selectReviewSamples(state,now);
-  const report=sessionDiagnosis(state,session,now);
+  const scoped={...state,snapshots:selected};
+  const {rows}=selectReviewSamples(scoped,now);
+  const report=sessionDiagnosis(scoped,session,now);
   if(plan.aId&&plan.bId){
-    const comparison=measure(state,session,plan,report,now);
+    const comparison=measure(scoped,session,plan,report,now);
     return waiting(['blocked','waiting'].includes(comparison.status)?'check':'review',
       comparison.headline+'。'+comparison.next,{comparison,measure:{value:report.value,gap:report.gap,status:report.status,count:report.n}});
   }

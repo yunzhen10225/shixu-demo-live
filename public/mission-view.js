@@ -1,5 +1,5 @@
 import {cloudRequest,projectUrl,signIn} from './product-agent.js';
-import {stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
+import {selectionNotes,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const link=id=>'?view=assistant&mission='+encodeURIComponent(id);
@@ -40,19 +40,20 @@ function trace(m){
 function choices(m){
   const w=m.weights;
   return `<details class="surface ms-details" data-decisions><summary>查看全部 ${m.total} 款的取舍</summary>
-    ${w?`<p>试拍优先分 = 购买相关性 × ${w[0]} + 演示直观度 × ${w[1]} − 风险 × ${w[2]}。三项由模型按 0–5 分判断，仅供安排试拍顺序。同分优先采用模型建议，再看风险与相关性。</p>`:'<p>正在核对商品证据。</p>'}
+    ${w?`<p>试拍优先分 = 购买相关性 × ${w[0]} + 演示直观度 × ${w[1]} − 风险 × ${w[2]}。三项由模型按 0–5 分判断，仅供安排试拍顺序。同分依次比较模型首选、风险、本店关联反馈、同类行为线索、相关性与演示难度。末位仍并列会暂停。</p>`:'<p>正在核对商品证据。</p>'}
     ${m.decisions.map(c=>`<article class="ms-row"><div><small>${esc(c.key)} · ${c.selected?'入选':c.reason?'待核实':c.rank?'候补':'待比较'}</small><h3>${esc(c.title)}</h3>
       ${c.rank?`<b>${c.points} 分</b><small>相关 ${c.intent} · 演示 ${c.visible} · 风险 ${c.risk}</small>`:''}</div>
-      <div><p>${esc(c.reason||c.why||c.question)}</p>${c.counter?`<small>反例或限制 · ${esc(c.counter)}</small>`:''}
+      <div><p>${esc(c.reason||selectionNotes(c).why||c.question)}</p>${c.why&&c.question?`<small>模型初判 · ${esc(c.why)}</small>`:''}${c.counter?`<small>模型提出的限制 · ${esc(c.counter)}</small>`:''}
       ${c.source&&/^https?:\/\//.test(c.source)?`<p><a href="${esc(c.source)}" target="_blank" rel="noreferrer noopener">同类${c.channel==='公开自述'?'自述':'评论'} ↗</a>　${esc(c.quote)}</p>`:''}
       <small>${c.shop?'本店记录已关联':'本店数据未导入'}${c.events?.length?' · '+c.events.length+' 条历史视频记录，仅作参考':''}${c.cautions?.length?' · '+esc(c.cautions.join('、')):''}</small></div></article>`).join('')}</details>`;
 }
 function result(j,m){
   const c=m.decisions.find(d=>d.key===j.key),f=j.follow;
+  const {why,counter}=selectionNotes(c);
   return `<section class="surface ms-job"><div class="ms-line"><small>${esc(j.key)} · 试拍 ${c.rank}</small>
     <span class="pf-state">${j.actual==='proof'?'只改证明画面':j.actual==='opening'?'只改首句':esc(j.step)}</span></div>
     <h2>${esc(j.title)}</h2>
-    <p>${esc(c.why)}</p><small>还要核实 · ${esc(c.counter)}</small>
+    <p>${esc(why)}</p><small>还要核实 · ${esc(counter)}</small>
     ${j.planId?`<div class="ms-experiment"><b>${esc(j.hypothesis)}</b><p><strong>A</strong> ${esc(j.a)}</p><p><strong>B</strong> ${esc(j.b)}</p></div>`:''}
     ${j.warning?`<small>${esc(j.warning)}</small>`:''}
     <div class="ms-next"><b>${f?.measure?.value!=null?'实际 '+f.measure.value.toFixed(2)+'%':'下一步'}</b>
@@ -67,12 +68,13 @@ function result(j,m){
 function detail(m){
   const done=m.jobs.filter(j=>j.planId).length,g=m.goal;
   return `<section class="ms-header"><div class="ms-line"><h1>${esc(goalText(g))}</h1><div class="actions">${action('刷新','reload')}
-    ${m.state==='closed'?'':m.state==='paused'||m.state==='blocked'?action('继续任务','resume',true):action('暂停','pause')}</div></div>
+    ${m.state==='closed'||m.ambiguous?'':m.state==='paused'||m.state==='blocked'?action('继续任务','resume',true):action('暂停','pause')}</div></div>
     <small>${esc(g.start)} 至 ${esc(g.end)} · 北京时间 · ${m.via==='feishu'?'飞书私聊':'工作台'}发起</small>
     <div class="ms-progress" role="status"><b>${stateText(m.state)}</b><span>${m.total} 款候选　→　${m.jobs.length} 款入选　→　${done*2} 份执行稿</span></div>
     <p>每款分别测试。每组至少 ${g.minSample} 次${g.metric==='ctr'?'播放':'商品点击'}，差异门槛 ${g.minLift} 个百分点。正式比较需满 72 小时。</p>
+    ${m.tieNote&&!m.ambiguous?`<p>${esc(m.tieNote)}</p>`:''}
     ${m.error?`<p class="pf-fail">${esc(m.error)}</p>`:''}${m.state==='paused'?'<p>已暂停下一步，已发出的请求可能产生用量。</p>':''}
-    ${m.state==='blocked'?'<small>继续只处理未完成的步骤，重新请求模型会产生用量。</small>':''}
+    ${m.state==='blocked'&&!m.ambiguous?'<small>继续只处理未完成的步骤。未通过的分镜会再修正一次，按实际用量计费。</small>':''}
     </section>
     <div class="ms-grid">${m.jobs.map(j=>result(j,m)).join('')}</div>
     ${choices(m)}${trace(m)}`;

@@ -94,7 +94,7 @@ export const directingRules=`避开近期旧稿的惯用开头、正文、收尾
 export const pairedScript=`给中文拍摄团队交一份脚本。只有 voiceover、hook_line、cta_line 和画面内字幕使用目标语言。visual、景别、运镜、剪辑点、中文翻译和 constraints 一律写简体中文。
 底稿首镜有 alternative 时，voiceover 与 alternative 分别是已定的 A 和 B，原样写进首镜、hook_line 和唯一的 B，说明各自在同一画面上的切入点。没有指定台词时，英文从这件商品独有的部位或取舍切入，绕开近期惯用句式。标为 planned 的镜头已按可用实物、照片和原页确定，逐字保留中英文口播、镜头动作和可见细节，不能另行生成适配规律、安装效果或虚构图示、标签。有拍摄底稿时，每镜 visual 都用中文书写，即使有英文口播和英文资料字幕也不改变运镜与动作的中文。逐镜采用拍摄底稿的 visual 和已给的 visible_result，不要替换素材或推断结果。填入景别、中文运镜和空缺台词。沿用每段的时间和已经给定的台词。产品保持原状，不能另加安装、拆解、搬动机构、接线或演示成功的镜头。缺什么只说缺什么，不能推导其余包装清单、获取方式、应复用旧件或是否必需。结尾引导对照眼前这个局部，别重复核对年份。
 A 用简短陈述、近景揭示、动作或反差起句，不用问句。B 用一个需要作选择的具体疑问切入同一动机，不能把 A 改成反问句，不能切到另一个卖点。开口就点出独特细节，别用 Check / Verify / Count / Make sure 之类的笼统命令句。两条首句都能自然接到第二镜。若首句提出取舍，第二镜就展示依据或核对动作。若第二镜会揭示缺件或排除项，首句只呈现买家开工前的处境，不能提前念答案。缺少某张照片时只拍索取照片的动作。一个动作引出一个具体买家疑问，再让观众看到自己可以怎样核对，最后一句给选择依据。节奏自然，用目标市场口语，镜头动作和中文对照用中文。各镜连续衔接，给出景别、运镜、切点、可见结果，结尾不另写备选。
-B 优先按本轮首句B的具体取舍提出短问题，不要套 Avoid、Don’t、Stop、Why risk 一类恐吓句式。英文 B 用三至五词，长配件名留给原页字幕。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。末镜 voiceover 与 cta_line 一致。时间和语言以规格为准。
+B 优先按本轮首句B的具体取舍提出短问题，不要套 Avoid、Don’t、Stop、Why risk 一类恐吓句式。英文 B 用三至五词，长配件名留给原页字幕。已有首句原样用。首镜只有 A 一句，hook_line 与第一镜 voiceover 逐字相同。只在 hook_ab_variants 写唯一的 B，不能把 A 也放进去。B 必须不同，能接同一画面、同一正文。英文三秒首句 A 和 B 各写 3–5 个词，最多 7 词，数字和车型各算词。长型号和限制挪到第二镜字幕。若有锁定首句，两句必须逐字保留。B 句只放在备选开头。共用的正文和结尾不能重复或改述 B 的问题。末镜用具体动作完成取舍，voiceover 与 cta_line 一致。时间和语言以规格为准。
 {"kind":"script","language":"","duration_seconds":0,"hook_line":"","hook_line_zh":"","hook_reason":"","hook_ab_variants":[{"label":"B","hook_line":"","hook_line_zh":"","mechanism":"","target_shift":"","recommend_tier":"neutral","reason":""}],"cta_line":"","cta_line_zh":"","cta_reason":"","cta_ab_variants":[],"sab":{"situation":"","product_action":"","user_benefit":""},"shots":[{"id":"S1","sab_layer":"S/A/B三选一","time_range":"0–3s","shot_size":"","camera_move":"","pacing_cue":"中文切点","visual":"用中文写出镜头动作、实物状态和资料字幕","voiceover":"","voiceover_zh":"这句口播的中文对照","objection":"中文顾虑","visible_result":"中文可见细节","sfx":""}],"constraints":[]}`;
 
 // These are production decisions, made before requesting any dialogue.
@@ -209,6 +209,9 @@ function sourceActions(plan,motive,beats){
     fix(2,[['Would you keep this finish?','你会选这种表面效果吗？'],['Step back to judge the finish.','退后看一看表面效果。']],'同一光线下展示未安装样件');
   }else if(key==='space'&&/旅行包的占地/.test(proof)){
     fix(1,[['How much room would that bag need?','这个包需要多大空间？'],['Start with the length and width of the bag.','先看包的长和宽。']],'只能看到占地轮廓，长宽与载重仍待核实');
+    // Close the decision with a measurable action, not another version of the opening question.
+    fix(2,[['Check the listed dimensions against your bag.','把商品页尺寸和旅行包的长宽对照。'],['Look up the dimensions before packing that bag.','装包前先到商品页核对尺寸。']],'只展示待核对的长宽，不给出装载、适配或承重结论');
+    beats[2].visual='把旅行包的长宽记录放到商品页旁，逐项找对应尺寸，缺项标注为待询问。样品静置，仍需另核车辆条件。';
   }else if(key==='missing'&&/备件清单/.test(motive.trigger)&&/待确认清单/.test(motive.decision)){
     fix(2,[['Mark that one item for a separate check.','把这一件标出来，单独核对是否需要。'],['Decide whether you need that item separately.','确认这一件是否需要另备。']],'待确认清单只增加原页明确点名的那一件');
   }else if(key==='drive'&&/改动记录/.test(motive.decision)){

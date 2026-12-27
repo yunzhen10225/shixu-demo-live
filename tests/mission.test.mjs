@@ -8,6 +8,7 @@ import {createProductFlow} from '../companion/product-workflow.mjs';
 import {createPersonalAgent} from '../companion/personal-agent.mjs';
 import {missionExample,missionGoal,readCatalog,catalogHead,normalizeCatalog,candidate,endTime} from '../public/mission.js';
 import {cloudApi} from '../api/agent.js';
+import {rankChoices} from '../cloud/mission-planner.mjs';
 import {observe} from '../cloud/mission-review.mjs';
 
 const table=Array.from({length:10},(_,i)=>({shop:'shop-a',sku:'SKU-'+i,productId:'179000000000000000'+i,
@@ -195,6 +196,68 @@ test('只采信本次 A/B 的同源记录。满 72 小时后提醒补采，须�
  Object.assign(p,{aId:'sa',bId:'sb',confirmed:true});
  const observed=check(73);assert.equal(observed.kind,'review');
  assert.equal(observed.comparison.guard,'conflict');
+ const unrelated={...snap('a',73,1900,120,'irrelevant'),video_id:'other-video',result_id:'other-script'};
+ state.snapshots.push(unrelated);
+ const scoped=check(74);
+ assert.deepEqual(scoped.measure,observed.measure);
+ assert.deepEqual(scoped.comparison,observed.comparison);
+ state.snapshots.pop();
  state.snapshots.at(-1).traffic_source='广告';assert.equal(check(73).kind,'check');
  p.closed={note:'暂停'};assert.equal(check(73).kind,'closed');
+});
+
+test('同分与名称、导入顺序和播放量无关。保留模型的明确选择并揭示反事实候补',()=>{
+ const base={points:8,intent:3,visible:3,risk:2,source:'https://example.org/review/123',action:true,conditions:[],cautions:[]};
+ const lead={...base,key:'lead',intent:4,risk:3,preferred:true,title:'Z',quote:'An observation.'};
+ const a={...base,key:'use',title:'ZZ',quote:'I used this for short trips.'};
+ const b={...base,key:'praise',title:'A',quote:'I would like one.',events:[{views:8000000}]};
+ for(const options of [[lead,a,b],[b,lead,a],[b,{...a,title:'0'},lead]]){
+   const out=rankChoices(options,2);
+   assert.deepEqual(out.decisions.filter(c=>c.selected).map(c=>c.key),['lead','use']);
+   assert.match(out.tieNote,/praise 将替代 lead/);
+   assert.match(out.tieNote,/同类原话/);
+ }
+ const unclear=rankChoices([lead,{...a,quote:'I would have used it.'},b],2);
+ assert.ok(unclear.ambiguous&&unclear.decisions.every(c=>!c.selected));
+ const linked=rankChoices([a,lead,{...b,shop:{linked:1}}],2);
+ assert.equal(linked.decisions[1].key,'praise');
+ const irrelevant=rankChoices([{...lead,points:2},b,a],2);
+ assert.deepEqual(irrelevant.decisions.filter(c=>c.selected).map(c=>c.key),['use','praise']);
+});
+test('末位仍然并列不选品、不重抽，飞书卡片引导补充商品资料',async t=>{
+ const f=setup(t,{ai:info=>({response:{assessment:Object.fromEntries(info.evidence.map(e=>[e.key,
+   {intent:3,visible:4,risk:2,why:'依据',counter:'待查',variable:'proof'}])),preference:info.evidence[0].key}})});
+ await f.import();await f.handle();await f.flush();
+ const m=f.board().current;
+ assert.ok(m.ambiguous&&m.state==='blocked'&&!m.jobs.length);
+ assert.match(JSON.stringify(f.sent.at(-1).card),/更新候选表/);
+ assert.equal((await f.control('resume')).status,400);
+ await f.tick();assert.equal(f.calls.length,0);assert.equal(f.prompts.length,1);
+});
+test('自动修正一次失败后，必须显式继续才能再次修正。复用评分、调研与另一个已锁定实验',async t=>{
+ const f=setup(t,{stage:async(input,i)=>{
+   if(input.work.module==='needs')return structuredClone(needs);
+   const mock=structuredClone(script);
+   if(i===2||i===3)mock.structured.shots[2].voiceover='Is this bag too wide?';
+   return mock;
+ }});
+ await f.import();await f.handle();await f.flush();
+ const m=f.board().current;
+ assert.equal(m.state,'blocked');assert.ok(m.jobs[0].repaired);assert.match(m.jobs[0].error,/B 句混入正文/);
+ assert.equal(f.calls.length,5);
+ const saved=f.ops.get('mission',m.id);
+ delete saved.tieNote;delete saved.jobs[0].repairedAtAttempt;
+ f.ops.save('mission',saved);
+ f.reboot();await f.tick();assert.equal(f.calls.length,5);
+ assert.equal((await f.control('resume')).status,202);await f.flush();
+ const after=f.board().current;
+ assert.equal(after.state,'waiting',JSON.stringify(after.jobs.map(j=>j.error)));
+ assert.equal(after.id,m.id);assert.equal(after.jobs[0].version,3);
+ assert.equal(after.jobs[1].planId,m.jobs[1].planId);
+ assert.equal(after.jobs[0].workId,m.jobs[0].workId);
+ assert.equal(f.calls.length,6);assert.equal(f.prompts.length,1);
+ assert.ok(after.history.some(h=>h.action.includes('复核同分')));
+ assert.equal(f.products.list().length,2);
+ assert.equal(f.calls[5].work.prior_draft,undefined);
+ assert.equal(f.calls[5].work.script_plan.motive.question,f.calls[1].work.script_plan.motive.question);
 });

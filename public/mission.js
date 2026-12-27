@@ -33,6 +33,12 @@ export function missionGoal(raw,now=Date.now()){
     minSample:metric==='ctr'?1000:100,minLift:0.5};
 }
 export const goalText=g=>'美区 TikTok · 自然流量 · '+targetName(g.metric)+' ≥ '+g.target+'%';
+export function selectionNotes(c){
+  const why=c.question&&c.proof?c.question+' '+c.proof.replace(/[。；]+$/,'')+'。':c.why;
+  const facts=c.conditions?.length?'对照商品原页核实「'+c.conditions.join('」「')+'」':'';
+  const counter=[facts,...(c.cautions||[])].filter(Boolean).join('。')||c.counter;
+  return {why,counter};
+}
 export const catalogHead='店铺代号\t商家SKU\t商品ID\t名称\t商品资料\t同类评论或自述\t来源链接\t视频行为';
 export function readCatalog(text){
   const raw=text.trim().replace(/^\uFEFF/,'');

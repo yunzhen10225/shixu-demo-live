@@ -21,7 +21,7 @@ const labels={needs:'调研',script:'脚本'};
 const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
 export const storeRequest='按本店数据重写';
 export const rotateRequest='换购买动机。以另一个买家决策重新设计处境、证明动作和结尾。各稿内部仍按原要求做对照。';
-export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
+export function stagePayload(item,kind,change='',angle,locked=false,recent=[],repair=false){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
   const material=researchMaterial(brief);
@@ -37,8 +37,14 @@ export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
     const r=work.creative_requirements;
     const rotate=change===rotateRequest;
     const past=item.drafts?.at(-1);
-    const m=locked?undefined:purchaseDirection(plan,past,rotate);
-    if(!locked)varyDirection(m,plan,recent,id);
+    const previous=repair&&!locked?item.drafts.findLast(d=>d.motive):undefined;
+    let m=locked?undefined:purchaseDirection(plan,past,rotate);
+    if(previous){
+      const {basis,basisIndex,...original}=previous.motive;
+      const live=basis&&plan.signals.quotes.find(q=>q.source===basis.source&&q.quote===basis.quote&&q.scope===basis.scope);
+      if((basis||basisIndex!=null)&&!live)throw Object.assign(Error('stale evidence'),{reason:'原购买问题的证据已变化，请重新核对资料'});
+      m={...original,basis:live};
+    }else if(!locked)varyDirection(m,plan,recent,id);
     if(m?.basis){
       m.basisIndex=plan.signals.quotes.indexOf(m.basis);
       delete m.basis;
@@ -61,12 +67,14 @@ export function stagePayload(item,kind,change='',angle,locked=false,recent=[]){
     const data=prior.structured;
     const scene=data.real_scenes?.[0]?.scene_name;
     const pain=data.pains?.[0]?.tag;
-    work.strategy={...work.strategy,scene,pain,priority:'先展示实际动作，再解释使用场景，最后给出选择建议。'};
+    work.strategy={scene,pain,priority:'先展示实际动作，再解释使用场景，最后给出选择建议。'};
     previous_results.push({id:prior.id,workId:id,module:'needs',revision:prior.revision,structured:data});
     if(rotate){
       work.brief+='\n'+rotateRequest;
     }else if(change&&change!==storeRequest){
-      work.prior_draft=item.drafts.at(-1)?.structured||'';
+      if(repair&&!locked&&plan.beats&&/B 句混入正文/.test(change)){
+        work.brief+='\n前版把备选首句重复放进正文。请沿用同一购买问题和底稿，让结尾落到买家能做的核对动作。';
+      }else work.prior_draft=item.drafts.at(-1)?.structured||'';
       work.brief+='\n对上版脚本的修改要求：'+change;
     }
   }
@@ -224,7 +232,7 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
     const item=read(id);
     if(!item||!current(item))throw Error('作品或调研已更新，请在原作品中核对。');
     if(!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请从原作品继续。');
-    if(item.events.some(e=>e.who===sourceName(via)&&e.msg===requestId))return {item:get(id),done:active.get(id)||Promise.resolve(get(id)),duplicate:true};
+    if(item.events.some(e=>e.who===(missionId?'拾序 Agent':sourceName(via))&&e.msg===requestId))return {item:get(id),done:active.get(id)||Promise.resolve(get(id)),duplicate:true};
     if(active.has(id)||!['done','error'].includes(item.phase)||item.drafts.length!==version)throw Error('任务状态已变化，请刷新后再操作。');
     change=asText(change);
     if(change===storeRequest){
@@ -247,21 +255,21 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
       change=('仅修正以下检查发现的问题，其余分镜、商品证据与对照条件保持不变。'+check.errors.join('；')).slice(0,1000);
     }
     if(item.phase==='done'&&(!change||change.length>1000))throw Error('请用 1 至 1000 字描述修改要求。');
-    if(item.phase==='error'&&!change)change=item.lastChange||'';
+    if(item.phase==='error'&&!change){change=item.lastChange||'';repair=!!item.lastRepair}
     item.phase=item.research?'script':'needs';
     delete item.error;
     ops.save('work',{...ops.work(id),status:'running',next:labels[item.phase]+'中'});
     log(item,missionId?'拾序 Agent':sourceName(via),change?'修改脚本要求':'确认接着执行',change||'仅继续未完成的步骤',{msg:requestId,actorKey:actor?hash(actor):undefined});
-    return launch(item,notify,change,missionId);
+    return launch(item,notify,change,missionId,repair);
   }
-  function launch(item,notify,change='',missionId){
-    const task=execute(item,notify,change,missionId).finally(()=>active.delete(item.id));
+  function launch(item,notify,change='',missionId,repair=false){
+    const task=execute(item,notify,change,missionId,repair).finally(()=>active.delete(item.id));
     active.set(item.id,task);
     return {item:get(item.id),done:task,duplicate:false};
   }
-  async function execute(item,notify,change,missionId){
+  async function execute(item,notify,change,missionId,repair){
     const id=item.id;
-    item.lastChange=change;
+    item.lastChange=change;item.lastRepair=repair;
     async function announce(event){
       if(!notify)return;
       try{
@@ -277,16 +285,16 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
         item.phase=kind;
         const context=businessContext?.(id);
         const script=kind==='script',rotate=change===rotateRequest;
-        const locked=!!(context?.opening||context?.planId)||!!change&&!rotate&&change!==storeRequest;
+        const locked=!!(context?.opening||context?.planId)||!!change&&!rotate&&!repair&&change!==storeRequest;
         let angle,recent=[];
         if(script&&!locked){
           recent=ops.all('product_run').filter(p=>p.id!==id&&p.market===item.market&&p.platform===item.platform&&
             p.creative_requirements?.language===item.creative_requirements?.language&&p.drafts?.length&&current(p))
             .flatMap(p=>p.drafts.slice(-2)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,32);
-          angle=planAngle(item,recent,rotate);
+          angle=(repair&&item.drafts.findLast(d=>d.motive)?.angle)||planAngle(item,recent,rotate);
         }else if(script&&!context?.opening)angle=item.drafts.at(-1)?.angle;
         const store=script?storeView(item):undefined;
-        const input=stagePayload({...item,store,snapshots:context?.snapshots},kind,change,angle,locked,recent);
+        const input=stagePayload({...item,store,snapshots:context?.snapshots},kind,change,angle,locked,recent,repair);
         if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
         const basis=input.previous_results.map(r=>r.id);

@@ -179,3 +179,33 @@ test('接口条件只展示商品原页，不能要求未提供的纸质说明�
   assert.ok(cuts[2].planned);
   assert.match(cuts[2].visible_result,/一件/);
 });
+
+test('修正备选首句泄漏时沿用原购买问题与原始出处，结尾改为可验证的核对动作',()=>{
+  const item=fixture('资料：Hitch cargo basket. Check for a 2" Receiver.\n同类评论：I used this instead of taking my trailer.｜https://example.org/review/small-trip');
+  item.title='车用载物篮';
+  item.brief=item.brief.replace('车用置物架',item.title);
+  const plan=stagePayload(item,'script').work.script_plan;
+  assert.equal(plan.motive.key,'space');
+  const quote='I used this instead of taking my trailer.';
+  const structured={shots:[{visual:'出发'},{visual:'俯拍'},{visual:'收尾',voiceover:'Is this worth taking a trailer?'}],hook_ab_variants:[{hook_line:'Worth taking a trailer?'}]};
+  const basis={quote,source:'https://example.org/review/small-trip',scope:'同类'};
+  item.drafts=[{structured,motive:{...plan.motive,basis}},{structured}];
+  const {work}=stagePayload(item,'script','B 句混入正文',undefined,false,[],true);
+  assert.equal(work.prior_draft,undefined);
+  assert.equal(work.script_plan.motive.question,plan.motive.question);
+  assert.equal(work.script_plan.motive.basisIndex,0);
+  assert.doesNotMatch(JSON.stringify(work),/I used this instead/);
+  const out=structuredClone(structured);
+  placeCaption(work,out);
+  assert.match(out.hook_ab_variants[0].hook_line,/trailer\?/);
+  assert.match(out.cta_line,/dimensions/);
+  assert.equal(out.cta_line,out.shots[2].voiceover);
+  assert.match(out.shots[2].visual,/商品页/);
+  assert.doesNotMatch(out.cta_line,/trailer|\?/);
+  assert.match(out.shots[1].visual,/Receiver/);
+  const lock=stagePayload(item,'script','B 句混入正文',undefined,true,[],true);
+  assert.deepEqual(lock.work.prior_draft,structured);
+  assert.equal(lock.work.script_plan.motive,undefined);
+  item.brief=item.brief.replace(quote,'No quote.');
+  assert.throws(()=>stagePayload(item,'script','B 句混入正文',undefined,false,[],true),/stale evidence/);
+});

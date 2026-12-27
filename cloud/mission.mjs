@@ -1,6 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {missionGoal,isMission,normalizeCatalog,missionBrief,endTime,goalText} from '../public/mission.js';
-import {choose,candidates} from './mission-planner.mjs';
+import {choose,candidates,rankChoices} from './mission-planner.mjs';
 import {missionCard,missionHint} from './mission-cards.mjs';
 import {setGoal,makePair,follow} from './mission-review.mjs';
 
@@ -107,6 +107,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       return log(m,'暂停任务','已发出的请求可能产生用量。保留已返回结果，暂停下一步。',actor);
     }
     check(action==='resume'&&['blocked','paused'].includes(m.state),'只能继续暂停或需要处理的任务。');
+    check(!m.ambiguous,m.tieNote);
     check(!active.has(id),'当前请求正在收尾，请稍后继续。');
     check(!ops.all('mission').some(x=>x.id!==m.id&&inFlight(x)),'请先等待其他选品任务结束。');
     delete m.error;
@@ -116,7 +117,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
     }
     m.attempt++;
     m.state=m.jobs.length?'running':'planning';
-    log(m,'继续原任务','只处理尚未完成的步骤。',actor);
+    log(m,'继续原任务',m.jobs.some(j=>!j.planId&&j.repaired&&j.error)?'只对未通过的作品再修正一次，已建立的对照不变。':'只处理尚未完成的步骤。',actor);
     schedule(m);
     return m;
   }
@@ -144,9 +145,10 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       m=read(id);
       delete m.pendingPlan;
       m.decisions=picked.decisions;m.weights=picked.weights;m.usage.push(picked.receipt);
+      m.tieNote=picked.tieNote||'';m.ambiguous=!!picked.ambiguous;
       const picks=m.decisions.filter(c=>c.selected);
       if(picks.length<m.goal.limit){
-        m.state='blocked';m.error='能安全试拍的商品不足。请先核对风险或更新候选表，不用低质量商品补位。';
+        m.state='blocked';m.error=m.ambiguous?m.tieNote:'能安全试拍的商品不足。请先核对风险或更新候选表，不用低质量商品补位。';
         m.decisions.forEach(c=>{c.selected=false});
         log(m,'暂缓选品',m.error);
         await notify(m,'blocked');
@@ -158,6 +160,14 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       if(m.state!=='paused')m.state='running';
       log(m,'确定试拍顺序',m.jobs.map(j=>j.key+' '+j.title).join(' → '));
       if(m.state==='paused')return;
+    }else if(m.tieNote===undefined){
+      // Re-evaluate a legacy selection from its frozen ratings, without making another model call.
+      const reviewed=rankChoices(m.decisions,m.goal.limit);
+      const keys=reviewed.decisions.filter(c=>c.selected).map(c=>c.key);
+      check(keys.length===m.jobs.length&&keys.every(k=>m.jobs.some(j=>j.key===k)),
+        '旧任务的入选商品无法按原证据复核。保留原实验，请更新候选表后重新比较。');
+      m.decisions=reviewed.decisions;m.tieNote=reviewed.tieNote;
+      log(m,'按原评分复核同分商品','首轮末位曾按名称排序。未重抽或替换商品。'+m.tieNote);
     }
     for(let i=0;i<m.jobs.length;i++){
       m=read(id);
@@ -166,6 +176,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       if(j.planId)continue;
       try{
         check(clock()<endTime(m.goal),'目标窗口已结束。没有调用后续模型。');
+        let resumeRepair=j.repaired&&j.error&&m.attempt>(j.repairedAtAttempt||1);
         delete j.error;
         const row=m.rows.find(c=>c.key===j.key);
         const args={via:m.via,thread:m.id,missionId:m.id,requestId:m.id+'-'+j.key};
@@ -179,6 +190,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
           log(m,j.key+' · 调用工作台',j.title+' · 新建作品并关联目标。');
           item=await result.done;
         }else if(item.phase==='error'){
+          resumeRepair=false;
           check(item.missionId===id&&!item.stale,'作品已变更，停止执行。');
           const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-resume-'+m.attempt});
           log(m,j.key+' · 从中断处继续',item.research?'复用原调研。':'重新获取调研。');
@@ -187,15 +199,18 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         m=read(id);j=m.jobs[i];
         if(!inFlight(m))return;
         check(item?.missionId===id&&!item.stale,'作品已变更，停止执行。');
-        if(item.phase==='done'&&!item.drafts.at(-1)?.check?.ok&&!j.repaired){
-          j.repaired=true;j.step='按交付问题修正一次';
+        if(item.phase==='done'&&!item.drafts.at(-1)?.check?.ok&&(!j.repaired||resumeRepair)){
+          check(!item.locked,'实验已锁定，未自动重写稿件。');
+          j.repaired=true;j.repairedAtAttempt=m.attempt;j.step=resumeRepair?'继续修正未通过的分镜':'按交付问题修正一次';
           log(m,j.key+' · '+j.step,item.drafts.at(-1)?.check?.errors?.join('；')||'');
-          const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-repair',repair:true});
+          const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-repair-'+m.attempt,repair:true});
           item=await result.done;
           m=read(id);j=m.jobs[i];
           if(!inFlight(m))return;
         }
         check(item.phase==='done',item.error||'工作台仍在运行。');
+        const errors=item.drafts.at(-1)?.check?.errors||[];
+        check(!errors.length,'分镜仍需核对。'+errors.join('；'));
         savePair(m,j,item);
       }catch(e){
         m=read(id);if(!inFlight(m))return;
