@@ -38,7 +38,7 @@ export function cloudApi(request=fetch){
    if(op==='missions'?Buffer.byteLength(body||'')>65536:body?.length>6000)return fail(413,'请缩短任务说明。');
    try{
      const response=await request(service+'/'+op+(id?'?id='+encodeURIComponent(id):''),{
-       method:req.method,body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(op==='business'?34000:17000),
+       method:req.method,body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(op==='missions'&&req.body?.action==='blind'?55000:op==='business'?34000:17000),
        headers:{'Content-Type':'application/json',...(valid?{'X-Shixu-Session':token}:{})}
      });
      const data=await response.json();

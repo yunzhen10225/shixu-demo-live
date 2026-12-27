@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {cloudStore} from '../cloud/store.mjs';
 import {cloudBusiness,businessContext} from '../cloud/business.mjs';
-import {createMissions} from '../cloud/mission.mjs';
+import {createHash} from 'node:crypto';
+import {blindRows,createMissions} from '../cloud/mission.mjs';
 import {createProductFlow} from '../companion/product-workflow.mjs';
 import {createPersonalAgent} from '../companion/personal-agent.mjs';
 import {missionExample,missionStep,missionGoal,readCatalog,catalogHead,normalizeCatalog,candidate,endTime} from '../public/mission.js';
 import {cloudApi} from '../api/agent.js';
-import {rankChoices} from '../cloud/mission-planner.mjs';
+import {rankChoices,candidates,choose} from '../cloud/mission-planner.mjs';
 import {observe} from '../cloud/mission-review.mjs';
 
 const table=Array.from({length:10},(_,i)=>({shop:'shop-a',sku:'SKU-'+i,productId:'179000000000000000'+i,
@@ -58,6 +59,37 @@ function setup(t,options={}){
    flush:async()=>{while(pending.length)await pending.shift()},tick:()=>m.tick(),time:v=>{now=v},
    reboot:()=>{products.recover();m=app();m.recover()}};
 }
+test('回测仅按旧任务快照盲选，模型调用前核对封存输入，隔离历史结果、店铺和飞书',async t=>{
+ const f=setup(t);
+ const rows=table.map(r=>({...r,material:r.material+'\n视频行为：播放量 87654、归因订单 31'}));
+ const clean=blindRows(normalizeCatalog(rows));
+ assert.deepEqual(clean,blindRows(normalizeCatalog([...rows].reverse())));
+ assert.doesNotMatch(JSON.stringify(clean),/87654|归因订单|SKU-|179000|shop-a/);
+ assert.throws(()=>blindRows([{...rows[0],title:'上周商品点击率 5%'}]),/隔离/);
+ assert.equal((await f.api({action:'catalog',rows})).status,200);
+ await f.handle();await f.flush();
+ const {current:m,catalog}=f.board();
+ assert.equal((await f.api({action:'catalog',rows:table.slice(1),revision:catalog.revision})).status,200);
+ const snapshot=structuredClone(f.board()),n=f.sent.length,stages=f.calls.length,before=f.prompts.length;
+ let requestDigest;
+ await assert.rejects(choose({rows:clean,goal:m.goal,options:candidates(clean,{}),ai:{run(model,payload){
+   requestDigest=createHash('sha256').update(JSON.stringify({model,payload})).digest('hex');throw Error('capture only');
+ }}}));
+ assert.match(requestDigest,/^[a-f0-9]{64}$/);
+ const action={action:'blind',version:m.version,requestDigest};
+ for(const bad of [{version:'old'},{confirmed:false},{requestDigest:''},{requestDigest:'0'.repeat(64)}]){
+   assert.ok((await f.api({...action,...bad},m.id)).status>=400);
+ }
+ assert.equal(f.prompts.length,before);
+ const reply=await f.api({...action,rows:[{title:'注入结果'}],goal:{limit:1}},m.id);
+ assert.equal(reply.status,200,reply.data.error);
+ assert.equal(reply.data.requestDigest,requestDigest);
+ assert.equal(f.prompts.length,before+1);
+ assert.equal(f.prompts.at(-1).evidence.length,10);
+ assert.equal(reply.data.decisions.filter(c=>c.selected).length,2);
+ assert.doesNotMatch(JSON.stringify(f.prompts.at(-1)),/87654|注入结果|SKU-|179000|shop-a|storeCounts|previous/);
+ assert.deepEqual(f.board(),snapshot);assert.equal(f.sent.length,n);assert.equal(f.calls.length,stages);
+});
 test('单目标使用北京时间日历，拒绝不明确的范围、约束和越权动作',()=>{
  const g=missionGoal(missionExample,Date.parse('2026-01-31T16:00:00Z'));
  assert.deepEqual([g.start,g.end,g.metric,g.target,g.limit],['2026-02-01','2026-02-07','ctr',3,2]);

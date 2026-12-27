@@ -19,6 +19,17 @@ function visible(m){
   return display;
 }
 
+// Use the frozen catalog, never the current shop, past decisions or reviewed experiments.
+export function blindRows(rows){
+  return normalizeCatalog(rows.map(({title,material})=>{
+    const clean=material.split(/\r?\n/).filter(s=>/^(资料|同类评论|同类自述)[：:]/.test(s)).join('\n');
+    check(!/(?:点击率|播放量|商品点击|归因订单|订单数|视频行为|\b(?:views?|clicks?|orders?|ctr|cvr|gmv)\s*[:=]?\s*\d)/i.test(title+'\n'+clean),
+      '资料中可能包含历史表现，先隔离结果再回测。');
+    return {title,clean,sort:createHash('sha256').update('shixu-backtest-1\n'+clean).digest('hex')};
+  }).sort((a,b)=>a.sort.localeCompare(b.sort)||a.title.localeCompare(b.title))
+    .map(({title,clean},i)=>({shop:'testpool',sku:'item-'+(i+1),productId:String(9000010000+i),title,material:clean})));
+}
+
 export function createMissions({ops,products,ai,send,transaction,clock=Date.now,waitUntil=()=>{},plan=choose}){
   const active=new Map();
   const now=()=>new Date(clock()).toISOString();
@@ -376,6 +387,27 @@ export function createMissions({ops,products,ai,send,transaction,clock=Date.now,
     await respond(card);
     return true;
   }
+  async function blind(id,{version,requestDigest}){
+    const m=read(id);
+    check(m&&m.version===version,'任务已变化，请刷新进度后操作。');
+    check(!inFlight(m)&&/^[0-9a-f]{64}$/.test(requestDigest||''),'请先等原任务完成并锁定回测输入。');
+    const rows=blindRows(m.rows);
+    const {metric,target,limit}=m.goal;
+    let digest;
+    try{
+      const result=await choose({rows,goal:{metric,target,limit},options:candidates(rows,{}),ai:{
+        run(model,payload){
+          digest=hash({model,payload});
+          if(digest!==requestDigest)throw Error();
+          return ai.run(model,payload);
+        }
+      }});
+      return {requestDigest:digest,version,...result};
+    }catch(error){
+      check(!digest||digest===requestDigest,'回测输入已变化，未调用模型。请重新核对封存的资料和目标。');
+      throw error;
+    }
+  }
   async function api(request,respond){
     const id=new URL(request.url).searchParams.get('id')||'';
     if(id&&!/^work-[\w-]{6,80}$/.test(id))return respond({error:'请核对任务编号。'},400);
@@ -391,6 +423,7 @@ export function createMissions({ops,products,ai,send,transaction,clock=Date.now,
         const m=start({via:'workbench',text:body.text,requestId:body.requestId,revision:body.revision,contact:ops.get('mission_contact','owner')?.openId});
         return respond(board(m.id),202);
       }
+      if(id&&body.action==='blind')return respond(await blind(id,body));
       if(id&&body.action==='edition'){
         reframe(id,body.version,body.revision);
         return respond(board(id),200);
