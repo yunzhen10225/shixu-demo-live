@@ -6,7 +6,7 @@ import {cloudBusiness,businessContext} from '../cloud/business.mjs';
 import {createMissions} from '../cloud/mission.mjs';
 import {createProductFlow} from '../companion/product-workflow.mjs';
 import {createPersonalAgent} from '../companion/personal-agent.mjs';
-import {missionExample,missionGoal,readCatalog,catalogHead,normalizeCatalog,candidate,endTime} from '../public/mission.js';
+import {missionExample,missionStep,missionGoal,readCatalog,catalogHead,normalizeCatalog,candidate,endTime} from '../public/mission.js';
 import {cloudApi} from '../api/agent.js';
 import {rankChoices} from '../cloud/mission-planner.mjs';
 import {observe} from '../cloud/mission-review.mjs';
@@ -254,6 +254,8 @@ test('自动修正一次失败后，必须显式继续才能再次修正。复�
  assert.equal(after.state,'waiting',JSON.stringify(after.jobs.map(j=>j.error)));
  assert.equal(after.id,m.id);assert.equal(after.jobs[0].version,3);
  assert.equal(after.jobs[1].planId,m.jobs[1].planId);
+ assert.equal(after.jobs[0].error,undefined);
+ assert.doesNotMatch(JSON.stringify(f.sent.at(-1).card),/未建立对照|分镜仍需核对/);
  assert.equal(after.jobs[0].workId,m.jobs[0].workId);
  assert.equal(f.calls.length,6);assert.equal(f.prompts.length,1);
  assert.ok(after.history.some(h=>h.action.includes('复核同分')));
@@ -273,4 +275,27 @@ test('买家依据按已绑定的稿件显示，不让模型推测或新稿替�
  assert.equal(trialMotive({...item,stale:true}),null);
  assert.equal(trialMotive({...item,lockedPlan:{sourceDraftId:'unknown'}}),null);
  assert.match(researchWarning('没有可逐字核对的引文，需求仅作假设。'),/调研模型未提取/);
+});
+
+test('已有执行稿遇到上次修正残留的错误时，核实原实验，保留历史并仅同步一次正确的下一步',async t=>{
+ const f=setup(t);await f.import();await f.handle();await f.flush();
+ const before=f.board().current;
+ const saved=f.ops.get('mission',before.id);
+ const j=saved.jobs[1],warning='上次还未建立对照。';
+ j.error=warning;
+ saved.history.push({at:new Date().toISOString(),action:'保留进度',detail:warning});
+ f.ops.save('mission',saved);
+ assert.match(missionStep(j),/核实样品/);
+ const n=f.sent.length;
+ f.reboot();await f.tick();await f.tick();await f.flush();
+ const updated=f.board().current;
+ assert.equal(f.sent.length,n+1);assert.equal(f.calls.length,4);
+ assert.equal(updated.jobs[1].error,undefined);assert.equal(updated.state,'waiting');
+ assert.ok(updated.history.some(e=>e.detail===warning));
+ assert.deepEqual(updated.jobs.map(j=>j.planId),before.jobs.map(j=>j.planId));
+ assert.equal(updated.history.at(-1).action,'已同步对照结果');
+ const card=JSON.stringify(f.sent.at(-1).card);
+ assert.doesNotMatch(card,/上次还未建立对照/);
+ assert.match(card,/已备好 4 份执行稿/);assert.match(card,/已建立对照/);
+ assert.match(card,/核实样品/);assert.match(card,/发布满 72 小时/);
 });

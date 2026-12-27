@@ -33,6 +33,14 @@ export function missionGoal(raw,now=Date.now()){
     minSample:metric==='ctr'?1000:100,minLift:0.5};
 }
 export const goalText=g=>'美区 TikTok · 自然流量 · '+targetName(g.metric)+' ≥ '+g.target+'%';
+export function missionStep(job){
+  return job.planId?job.follow?.next||job.step:job.error||job.step;
+}
+export function trialSummary(m){
+  const n=m.decisions.filter(c=>Number.isFinite(c.points)).length;
+  const count=m.jobs.filter(j=>j.planId).length;
+  return '筛查 '+m.total+' 款，'+n+' 款参与比较，已备好 '+count*2+' 份执行稿。';
+}
 export function selectionNotes(c){
   const why=c.question&&c.proof?c.question+' '+c.proof.replace(/[。；]+$/,'')+'。':c.why;
   const facts=c.conditions?.length?'对照商品原页核实「'+c.conditions.join('」「')+'」':'';

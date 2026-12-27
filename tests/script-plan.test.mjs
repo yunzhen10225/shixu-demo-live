@@ -209,3 +209,17 @@ test('修正备选首句泄漏时沿用原购买问题与原始出处，结尾�
   item.brief=item.brief.replace(quote,'No quote.');
   assert.throws(()=>stagePayload(item,'script','B 句混入正文',undefined,false,[],true),/stale evidence/);
 });
+
+test('对照脚本报告按实际首尾口播取值，不让模型摘要替换台词或改动旧实验',()=>{
+ const raw={hook_line:':Take a look.',cta_line:'核对尺寸',hook_ab_variants:[{hook_line:'What would you choose?'}],
+  shots:[{voiceover:'Take a look.',voiceover_zh:'看这里。',visual:'首镜'},{visual:'中景'},
+         {voiceover:'Find the dimensions.',voiceover_zh:'找到尺寸。',visual:'末镜'}]};
+ const work={creative_requirements:{opening_pair:true},script_plan:{beats:[{},{},{}]}};
+ const value=structuredClone(raw);
+ placeCaption(work,value);
+ assert.equal(value.hook_line,value.shots[0].voiceover);assert.equal(value.cta_line,value.shots[2].voiceover);
+ assert.equal(value.cta_line_zh,value.shots[2].voiceover_zh);
+ assert.deepEqual(value.hook_ab_variants,raw.hook_ab_variants);assert.deepEqual(value.shots,raw.shots);
+ const locked=structuredClone(raw);
+ placeCaption({...work,locked_opening:{}},locked);assert.deepEqual(locked,raw);
+});

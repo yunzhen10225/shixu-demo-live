@@ -124,6 +124,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
   function savePair(m,j,item){
     const p=makePair(ops,item,j,m.goal);
     const draft=item.drafts.at(-1);
+    delete j.error;
     j.draftId=draft.id;j.version=draft.version;j.researchId=item.research.id;
     j.planId=p.id;j.actual=p.variable;j.hypothesis=p.hypothesis;j.scripts=p.scripts;
     j.a=p.a;j.b=p.b;j.motive=draft.motive?.question;j.proof=draft.motive?.proof;
@@ -201,6 +202,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         check(item?.missionId===id&&!item.stale,'作品已变更，停止执行。');
         if(item.phase==='done'&&!item.drafts.at(-1)?.check?.ok&&(!j.repaired||resumeRepair)){
           check(!item.locked,'实验已锁定，未自动重写稿件。');
+          delete j.error;
           j.repaired=true;j.repairedAtAttempt=m.attempt;j.step=resumeRepair?'继续修正未通过的分镜':'按交付问题修正一次';
           log(m,j.key+' · '+j.step,item.drafts.at(-1)?.check?.errors?.join('；')||'');
           const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-repair-'+m.attempt,repair:true});
@@ -245,6 +247,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       if(inFlight(m)){schedule(m);continue}
       if(!m.jobs.some(j=>j.planId))continue;
       const before=hash(m.jobs);
+      const priorIssues=m.jobs.filter(j=>j.planId&&j.error);
       try{
         const next=follow(ops,m,clock());
         for(const j of m.jobs){
@@ -256,7 +259,9 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         if(next===m.state&&before===hash(m.jobs))continue;
         m.state=next;
         const detail=m.jobs.filter(j=>j.follow).map(j=>j.key+' '+j.follow.next+(j.follow.newStore?' 本店反馈已更新，锁定方案保持原样。':'')).join(' ');
-        log(m,reason,detail);
+        const resolved=priorIssues.filter(j=>!j.error).map(j=>j.key+' 第 '+j.version+' 版');
+        if(resolved.length)log(m,'已同步对照结果',resolved.join('、')+' 已建立对照，先前的异常只保留在历史记录中。');
+        else log(m,reason,detail);
       }catch{
         if(m.state==='blocked')continue;
         m.state='blocked';m.error='原作品或经营数据已变化。请核对版本，未改写实验。';

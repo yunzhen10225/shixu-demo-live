@@ -1,5 +1,5 @@
 import {cloudRequest,projectUrl,signIn,researchWarning} from './product-agent.js';
-import {selectionNotes,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
+import {selectionNotes,missionStep,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const link=id=>'?view=assistant&mission='+encodeURIComponent(id);
@@ -58,7 +58,7 @@ function result(j,m){
     ${j.planId?`<div class="ms-experiment"><b>${esc(j.hypothesis)}</b><p><strong>A</strong> ${esc(j.a)}</p><p><strong>B</strong> ${esc(j.b)}</p></div>`:''}
     ${c.quote&&/^https?:\/\//.test(c.source)?`<details class="ms-proof"><summary>同类买家原话${c.shop?'与调研限制':' · 暂无本店数据'}</summary><p>“${esc(c.quote)}”　<a href="${esc(c.source)}" target="_blank" rel="noreferrer noopener">核对原文 ↗</a></p>${warning}</details>`:warning}
     <div class="ms-next"><b>${f?.measure?.value!=null?'实际 '+f.measure.value.toFixed(2)+'%':'下一步'}</b>
-      <p>${esc(j.error||f?.next||j.step)}${f?.at?' '+time(f.at)+'（北京时间）':''}</p>
+      <p>${esc(missionStep(j))}${f?.at?' '+time(f.at)+'（北京时间）':''}</p>
       ${f?.newStore?'<small>本店数据已有更新，锁定实验未改动。</small>':''}
       ${f?.revised?`<small>原稿有更新，对照仍绑定第 ${j.version} 版。</small>`:''}
     </div><div class="actions">

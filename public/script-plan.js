@@ -328,6 +328,14 @@ export function placeCaption(work,script){
       Object.assign(script,{hook_line:voiceover,hook_line_zh:voiceover_zh});
       Object.assign(alternate,{hook_line:lead.alternative.hook_line,hook_line_zh:lead.alternative.hook_line_zh});
     }
+    // Production uses the first and last spoken lines. Derive their report labels from
+    // those same shots so a translated summary or extra prefix cannot become a second instruction.
+    if(!work.locked_opening&&!work.prior_draft&&work.creative_requirements?.opening_pair){
+      for(const [name,scene] of [['hook_line',opening],['cta_line',script.shots[2]]]){
+        if(clean(scene?.voiceover))script[name]=scene.voiceover;
+        if(clean(scene?.voiceover_zh))script[name+'_zh']=scene.voiceover_zh;
+      }
+    }
     const label=beats[1]?.visible_result;
     if(shot&&typeof label==='string'&&work.script_plan.subtitle?.some(s=>label==='商品原页写明「'+s+'」'&&shot.visual?.includes(s)))shot.visible_result=label;
   }

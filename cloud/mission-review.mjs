@@ -74,6 +74,7 @@ export function follow(ops,m,now){
     if(!job.planId)continue;
     const {state}=cloudBusiness(ops,job.workId);
     job.follow=observe(state,job,m.goal,now);
+    if(job.follow.kind!=='changed')delete job.error;
     const data=ops.get('product_run',job.workId);
     if(data?.drafts?.at(-1)?.id!==job.draftId)job.follow.revised=true;
   }
