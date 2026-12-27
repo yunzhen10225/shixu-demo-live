@@ -92,7 +92,7 @@ function read(ops,id){
 
 // Only a server-side platform lookup may construct a reference command.
 // The browser can supply a URL, never a provider's counts or identity.
-export function cloudBusiness(ops,id,command=null){
+export function cloudBusiness(ops,id,command=null,actor='人工'){
   const {state,numbers}=read(ops,id);
   const work=state.works[0];
   let result=null;
@@ -102,7 +102,7 @@ export function cloudBusiness(ops,id,command=null){
     check([body.workId,body.work_id].every(v=>v==null||v===id),'请核对作品编号。');
     if(kind==='business'){
       if(body.action==='goal')body.goal={...body.goal,timeZone:'Asia/Shanghai'};
-      const session=businessAction(state,{...body,workId:id});
+      const session=businessAction(state,{...body,workId:id},Date.now(),actor);
       result={id:session.id,persisted:true};
     }else if(kind==='snapshot'||kind==='publication'){
       result=addSnapshot(state,work,body,kind==='publication');
@@ -142,6 +142,9 @@ export function businessContext(ops,id){
   summary.push('本次发布记录 '+doc.snapshots.length+' 条，历史参考 '+refs.length+' 条。');
   if(refs.length)summary.push('最近保存的历史参考 · '+refs[0].platform+' '+refs[0].video_id+'，播放 '+refs[0].views+'，不计入本轮。');
   const active=plan&&!plan.closed?plan:null;
+  const lockedPlan=active?{id:active.id,sourceDraftId:active.sourceDraftId,sourceVersion:active.sourceVersion,
+    variable:active.variable,hypothesis:active.hypothesis,a:active.a,b:active.b,evidence:active.scripts?.evidence}:undefined;
+  if(lockedPlan?.sourceDraftId)summary.push('A · '+lockedPlan.a,'B · '+lockedPlan.b);
   const opening=active?.variable==='opening'?{variable:'opening',a:active.a,b:active.b,id:active.id}:undefined;
   let next;
   if(s&&doc.snapshots.length){
@@ -153,5 +156,5 @@ export function businessContext(ops,id){
   }else if(active){
     next={kind:'business',label:'核对实验变量',detail:'核实卖点和实拍条件后，在经营目标中组合两版执行稿。'};
   }
-  return {summary,snapshots:doc.snapshots.filter(s=>!s.demo).map(s=>({...s,workId:id})),brief:creativeGoal(doc,id),goalId:s?.id,planId:active?.id,opening,next,updated:doc.updated_at};
+  return {summary,lockedPlan,snapshots:doc.snapshots.filter(s=>!s.demo).map(s=>({...s,workId:id})),brief:creativeGoal(doc,id),goalId:s?.id,planId:active?.id,opening,next,updated:doc.updated_at};
 }

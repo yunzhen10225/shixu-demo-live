@@ -1,0 +1,29 @@
+import {goalText,stateText,missionExample} from '../public/mission.js';
+const origin='https://shixu-demo-live.vercel.app/';
+const plain=content=>({tag:'plain_text',content});
+const block=content=>({tag:'div',text:plain(content)});
+const link=(label,query)=>({tag:'markdown',content:'['+label+']('+origin+'?view='+query+')'});
+const card=(title,elements,template='blue')=>({schema:'2.0',config:{enable_forward:false},
+  header:{title:plain('拾序 · '+title),template},body:{elements}});
+export const missionHint=msg=>card('经营目标',[block(msg||'在私聊发送一个自然流量目标。'),block(missionExample),
+  block('默认从个人候选表选两款。先做一次比较，每款检索、调研和写稿，必要时修正一次。只生成试拍方案，不代你确认成片、发布或投放。'),
+  link('管理我的候选商品','assistant&mission=manage')]);
+export function missionCard(m){
+  if(!m)return missionHint('还没有经营任务。');
+  const no=m.id.slice(-6);
+  const lines=[block(goalText(m.goal)+'\n'+m.goal.start+' 至 '+m.goal.end+' · 北京时间 · 编号 '+no)];
+  if(m.state==='planning')lines.push(block('正在比较 '+m.total+' 款，最多选 '+m.goal.limit+' 款。逐款调研和写稿，记录单变量实验。仅做试拍准备。'));
+  for(const j of m.jobs){
+    const pick=m.decisions.find(c=>c.key===j.key);
+    const note=j.error||j.follow?.next||j.step;
+    lines.push(block([pick.key+'  '+j.title,'选它的原因 · '+pick.why,'还要核实 · '+pick.counter,
+      j.hypothesis||'',note,j.follow?.newStore?'本店反馈有更新，已锁定的实验保持原样。':'',j.follow?.revised?'有新稿，实验仍对应第 '+j.version+' 版。':''].filter(Boolean).join('\n')));
+    if(j.workId)lines.push(link('查看 '+pick.key+' 的调研、分镜与依据','assistant&product='+j.workId));
+    if(j.planId)lines.push(link('查看 '+pick.key+' 的 A/B 执行稿与数据','business&cloud='+j.workId));
+  }
+  if(m.error)lines.push(block(m.error));
+  if(m.jobs.length)lines.push(block('共比较 '+m.total+' 款。每款单独对照，未核实的反馈只用于提出假设。'));
+  lines.push(link('查看选品理由与全部进度','assistant&mission='+m.id));
+  if(m.state!=='closed')lines.push(block('私聊发送「经营进度 '+no+'」或「'+(['blocked','paused'].includes(m.state)?'继续':'暂停')+'经营任务 '+no+'」。'));
+  return card(stateText(m.state),lines,m.state==='blocked'?'orange':m.state==='review'?'green':'blue');
+}

@@ -22,6 +22,7 @@ function guidance(item){
   const draft=item.drafts.at(-1),check=draft?.check,next=item.next;
   const lines=[];
   if(check)lines.push((check.seconds?'分镜共 '+check.seconds+' 秒':'时间待核对')+' · 要求'+describeSpecs(specs(item,draft))+' · '+(check.ok?'格式已核对，实物待核实':'暂不用于制作'));
+  if(item.lockedPlan)lines.push('按当前锁定的 A/B 方案试拍，输入「看实验设计」可查两组差异。');
   if(next)lines.push('下一步 · '+next.label+'。'+next.detail+(next.kind==='repair'?' 输入「修正问题」生成一次新版。':''));
   if(draft?.planSummary)lines.push('本版写稿依据 · '+draft.planSummary);
   if(draft?.motive){
@@ -118,7 +119,7 @@ export async function runPersonalModel(work,request=fetch){
 }
 
 // Only approved personal events enter this function. A message by itself never triggers a model call.
-export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPersonalModel,clock=Date.now,readWorks,products}){
+export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPersonalModel,clock=Date.now,readWorks,products,missions}){
   if(!/^ou_[a-zA-Z0-9_-]+$/.test(owner))throw Error('请先确认云端工作台的飞书接收人。');
   const log=(thread,step,detail)=>ledger.log({owner,thread,step,detail});
   async function offer(thread,round,heading,lines,question='',again=false,item=null){
@@ -136,7 +137,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     log(thread,'飞书已接收卡片',{messageId,round,heading});
     return {messageId,thread,round};
   }
-  const welcome=()=>offer(randomUUID(),1,'个人试用',['点下方按钮查看云端作品，也可以直接在私聊里发问题。']);
+  const welcome=()=>offer(randomUUID(),1,'个人试用',['点下方按钮查看云端作品，也可以在私聊里发问题。'+(missions?' 发「经营进度」查看最近目标，或从个人候选表选品。':'')]);
   async function handle(raw){
     const event=toPersonalEvent(raw,owner);
     if(!event)return null;
@@ -145,6 +146,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
       const thread=randomUUID();
       const ask=event.text.length<=1000&&!/^(开始|新对话|你好|帮助|拾序)$/.test(event.text)?event.text:'';
       log(thread,'收到私聊',{messageId:event.messageId});
+      if(missions&&await missions.message({text:ask,owner,requestId:event.messageId,reply:send}))return {thread,mission:true};
       if(products&&/^(?:查看|打开|继续)(?:上次|最近|最新)?新品(?:任务)?$/.test(ask)){
         const found=products.list().filter(p=>!p.stale)[0];
         if(!found)return offer(thread,1,'最近新品',['还没有新品。输入「新品：」加产品名试试。']);
@@ -168,6 +170,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
     const {thread,round}=context;
     const question=[context.question,event.text].filter(Boolean).join('\n');
     if(!question||question.length>1800||event.text.length>1000)return offer(thread,round,'重新输入',['请填入 1 至 1000 字的问题。本轮没有调用模型。']);
+    if(missions&&!context.workId&&await missions.message({text:question,owner,requestId:event.messageId,reply:send}))return {thread,mission:true};
     const local=question.replace(/[，。！？?\s]/g,'');
     const storeInput=question.match(/^(?:导入本店数据|本店记录)[：:\s]+([\s\S]+)$/);
     if(storeInput||/^(?:查看|看|导入)?本店数据$/.test(local)){
@@ -284,7 +287,7 @@ export function createPersonalAgent({readBusiness,owner,ledger,send,run=runPerso
             const lines=item.error?[item.title,item.error,'输入「继续」可以从未完成的步骤接着执行。']:[
               item.title+' · 探索稿',...guidance(item),
               ...draft.structured.shots.slice(0,10).map(s=>[s.time_range,s.visual,s.voiceover].filter(Boolean).join('  ').slice(0,350)),
-              draft.check?.alternative?'备选首句 · '+draft.check.alternative:''
+              !item.locked&&draft.check?.alternative?'备选首句 · '+draft.check.alternative:''
             ];
             const response=await offer(thread,round+1,item.error?'任务未完成':'脚本第 '+item.drafts.length+' 版',lines,'',true,item);
             return response.messageId;

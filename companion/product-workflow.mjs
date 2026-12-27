@@ -94,7 +94,7 @@ export function productSummary(item){
 
 // The work record owns the entire chain. The research is an ordinary needs result.
 // An exploratory script is attached to that result and cannot impersonate a human review.
-export function createProductFlow(ops,{stage,businessContext}){
+export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
   const active=new Map();
   const read=id=>ops.get('product_run',id);
   const current=item=>{
@@ -146,6 +146,7 @@ export function createProductFlow(ops,{stage,businessContext}){
       value.store=storeView(item);
       value.cost=costSummary(item);
       value.locked=!!(ctx?.opening||ctx?.planId);
+      if(ctx?.lockedPlan)value.lockedPlan=ctx.lockedPlan;
     }
     value.businessAt=ctx?.updated;
     value.next=advice(value,ctx);
@@ -203,7 +204,7 @@ export function createProductFlow(ops,{stage,businessContext}){
     ops.save('work',{...ops.work(id),status:next.kind==='repair'?'waiting_user':'ready',next:next.label+'。'+next.detail});
     return get(id);
   }
-  function begin({text,via,requestId,thread,actor},notify){
+  function begin({text,via,requestId,thread,actor,missionId},notify){
     const parsed=typeof text==='string'&&text.length<=1800&&parseProductRequest(text);
     if(!parsed||!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请提供新品名称、市场和任务要求。');
     const key=hash([via,requestId]);
@@ -214,12 +215,12 @@ export function createProductFlow(ops,{stage,businessContext}){
     if(scope){readStore(parsed,scope);parsed.storeScope=scope}
     const w=ops.createWork({...parsed,module:'needs',product_workflow:true});
     const item={...parsed,id:w.id,revision:w.revision,phase:'needs',created_at:w.created_at,via,
-      requestKey:key,thread,events:[],drafts:[],research:null};
+      requestKey:key,thread,...(missionId?{missionId}:{}),events:[],drafts:[],research:null};
     ops.save('work',{...w,market:parsed.market,platform:parsed.platform,agent_product:true,status:'running',next:'正在调研买家需求。'});
-    log(item,sourceName(via),'提交新品',parsed.brief,{msg:requestId,actorKey:actor?hash(actor):undefined});
-    return launch(item,notify);
+    log(item,missionId?'拾序 Agent':sourceName(via),missionId?'按经营目标建立作品':'提交新品',parsed.brief,{msg:requestId,actorKey:actor?hash(actor):undefined});
+    return launch(item,notify,'',missionId);
   }
-  function revise({id,change='',via,version,requestId,actor,repair=false,rotate=false},notify){
+  function revise({id,change='',via,version,requestId,actor,repair=false,rotate=false,missionId},notify){
     const item=read(id);
     if(!item||!current(item))throw Error('作品或调研已更新，请在原作品中核对。');
     if(!checkId(requestId)||!['feishu','workbench'].includes(via))throw Error('请从原作品继续。');
@@ -250,15 +251,15 @@ export function createProductFlow(ops,{stage,businessContext}){
     item.phase=item.research?'script':'needs';
     delete item.error;
     ops.save('work',{...ops.work(id),status:'running',next:labels[item.phase]+'中'});
-    log(item,sourceName(via),change?'修改脚本要求':'确认接着执行',change||'仅继续未完成的步骤',{msg:requestId,actorKey:actor?hash(actor):undefined});
-    return launch(item,notify,change);
+    log(item,missionId?'拾序 Agent':sourceName(via),change?'修改脚本要求':'确认接着执行',change||'仅继续未完成的步骤',{msg:requestId,actorKey:actor?hash(actor):undefined});
+    return launch(item,notify,change,missionId);
   }
-  function launch(item,notify,change=''){
-    const task=execute(item,notify,change).finally(()=>active.delete(item.id));
+  function launch(item,notify,change='',missionId){
+    const task=execute(item,notify,change,missionId).finally(()=>active.delete(item.id));
     active.set(item.id,task);
     return {item:get(item.id),done:task,duplicate:false};
   }
-  async function execute(item,notify,change){
+  async function execute(item,notify,change,missionId){
     const id=item.id;
     item.lastChange=change;
     async function announce(event){
@@ -271,6 +272,7 @@ export function createProductFlow(ops,{stage,businessContext}){
     try{
       await announce('start');
       for(const kind of item.research?['script']:['needs','script']){
+        if(missionId&&missionAllowed&&!missionAllowed(missionId,item.id))throw Object.assign(Error('paused'),{reason:'经营任务已暂停'});
         if(!current(item))throw Error('changed');
         item.phase=kind;
         const context=businessContext?.(id);
@@ -351,5 +353,8 @@ export function createProductFlow(ops,{stage,businessContext}){
       log(item,'工作台','运行中断',item.error);
     }
   }
-  return {begin,revise,note,record,importStore,get,list,recover};
+  function storeFor({shop,sku,productId}){
+    return storeView({market:'美国',platform:'TikTok',storeScope:{shop,sku,productId}});
+  }
+  return {begin,revise,note,record,importStore,get,list,recover,storeFor};
 }

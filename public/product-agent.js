@@ -267,7 +267,7 @@ function buyerPanel(draft){
 function motivePanel(item,draft,index){
  const m=draft.motive;
  if(!m)return buyerPanel(draft)+(draft.angle?`<p><b>${esc(draft.angle.label)}</b>　${esc(draft.angle.action)}</p>`:'');
- const e=proofExperiment(draft);
+ const e=item.locked?null:proofExperiment(draft);
  const active=index===item.drafts.length-1&&!item.stale&&!item.locked&&item.phase==='done';
  return `<section class="pf-motive">
    <small>${m.basis?m.basis.scope==='同类'?'同类反馈启发 · 本品待验证':'买家线索 · 待验证':'购买动机假设'}</small><h4>${esc(m.question)}</h4>
@@ -288,6 +288,7 @@ function script(item,index){
  const draft=item.drafts[index];
  if(!draft)return '<p class="pf-empty">分镜脚本会在调研后生成。</p>';
  const s=draft.structured;
+ const p=item.lockedPlan;
  const check=draft.check||draftCheck(item,draft);
  return `<div class="pf-line"><h3>${check.seconds?esc(check.seconds)+' 秒分镜':'分镜时间待核实'}</h3>
    <div class="pf-actions">${item.drafts.length>1?`<select aria-label="脚本版本" data-version>${item.drafts.map((d,i)=>`<option value="${i}" ${i===index?'selected':''}>第 ${i+1} 版</option>`).join('')}</select>`:''}
@@ -295,6 +296,10 @@ function script(item,index){
    <small>任务要求 · ${esc(describeSpecs(specs(item,draft)))}</small>
    ${issues(check)}
    ${draft.planSummary?`<p><b>本版写稿依据</b>　${esc(draft.planSummary)}</p>`:''}
+   ${p?`<div class="pf-motive"><b>已锁定 · ${esc(p.hypothesis)}</b>
+     <div class="pf-openings"><p><b>A</b> ${esc(p.a)}</p><p><b>B</b> ${esc(p.b)}</p></div>
+     <small>${p.sourceDraftId&&p.sourceDraftId!==draft.id?'本次实验绑定第 '+esc(p.sourceVersion)+' 版，当前查看的是另一版。':esc(p.evidence||'仅更换上述变量。')}</small>
+     <a href="?view=business&cloud=${esc(item.id)}">查看实验与执行稿 →</a></div>`:''}
    ${motivePanel(item,draft,index)}
    <div class="pf-tools">
      <button type="button" class="small-link" data-detail="facts">核对依据</button>
@@ -303,10 +308,10 @@ function script(item,index){
      <span role="alert"></span>
    </div>
    ${draft.change?`<details><summary>第 ${index+1} 版改了什么</summary><p>${esc(draft.changes?.join('、')||'未发现时间、画面或口播变化')}</p><pre>${esc(draft.change)}</pre></details>`:''}
-   ${check.alternative?`<div class="pf-openings"><p><b>A</b> ${esc(s.shots[0]?.voiceover)}</p><p><b>B</b> ${esc(check.alternative)}</p></div>`:''}
+   ${!p&&check.alternative?`<div class="pf-openings"><p><b>A</b> ${esc(s.shots[0]?.voiceover)}</p><p><b>B</b> ${esc(check.alternative)}</p></div>`:''}
    <div class="pf-shots">${s.shots.map(x=>`<article><time>${esc(x.time_range)}</time><div><b>${esc(x.voiceover||'无口播')}</b><p>${esc(x.visual)}</p>${x.sfx?`<small>声音　${esc(x.sfx)}</small>`:''}</div></article>`).join('')}</div>
 
-   ${s.hook_ab_variants?.some(x=>x.hook_line!==check.alternative)?`<details><summary>其他备选开场</summary>${s.hook_ab_variants.filter(x=>x.hook_line!==check.alternative).map(x=>`<p>${esc(x.hook_line)}</p>`).join('')}</details>`:''}
+   ${!p&&s.hook_ab_variants?.some(x=>x.hook_line!==check.alternative)?`<details><summary>其他备选开场</summary>${s.hook_ab_variants.filter(x=>x.hook_line!==check.alternative).map(x=>`<p>${esc(x.hook_line)}</p>`).join('')}</details>`:''}
    <details><summary>查看完整脚本</summary><pre>${esc(draft.report)}</pre></details>`;
 }
 function trace(item){
@@ -354,7 +359,7 @@ export function mountProduct(root){
    document.title=item.title+' · 拾序';
    root.removeAttribute('aria-busy');
    root.innerHTML=`<header class="pf-line pf-header"><div>
-     <a href="${entry}">← 拾序 Agent</a>
+     <a href="${entry}">← 拾序 Agent</a>${item.missionId?'　<a href="?view=assistant&mission='+encodeURIComponent(item.missionId)+'">返回选品任务 →</a>':''}
      <h1>${esc(item.title)}</h1><small>云端作品 · ${origin(item)} · ${esc(item.market)} · ${esc(item.platform)} · ${minute(item.created_at)}</small></div>
      <span class="pf-state ${item.phase==='error'?'pf-warn':''}">${phase(item)}${version?' · 第 '+version+' 版':''}</span></header>
      ${item.stale?'<p class="pf-fail">原作品已变动。这里只展示当时留存的版本。</p>':''}
@@ -394,7 +399,10 @@ export function mountProduct(root){
      const checked=d.check||draftCheck(item,d);
      const rows=d.structured.shots.map(s=>[s.time_range,s.visual,s.voiceover].join('\n'));
      if(d.motive)rows.unshift('购买动机假设 · '+d.motive.question);
-     if(checked.alternative)rows.unshift('备选 B · 仅替换首句\n'+checked.alternative);
+     const p=item.lockedPlan;
+     if(p&&(!p.sourceDraftId||p.sourceDraftId===d.id))rows.unshift(['唯一实验变量 · '+p.hypothesis,'A · '+p.a,'B · '+p.b,p.evidence].filter(Boolean).join('\n'));
+     else if(p)rows.unshift('本稿未用于当前锁定的对照，请核对执行稿。');
+     else if(checked.alternative)rows.unshift('备选 B · 仅替换首句\n'+checked.alternative);
      if(checked.warnings.length)rows.unshift('待核对 · '+checked.warnings.join('；'));
       if(!checked.ok)rows.unshift('待修正 · '+checked.errors.join('；'));
      try{await navigator.clipboard.writeText(rows.join('\n\n'));button.textContent='已复制'}

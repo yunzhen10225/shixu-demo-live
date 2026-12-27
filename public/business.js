@@ -1,5 +1,5 @@
 import {validateGoal,diagnose} from './business-engine.js';
-import {proofExperiment} from './purchase-direction.js';
+import {proofExperiment,openingExperiment} from './purchase-direction.js';
 import {compareExperiment,validatePlan} from './business-experiment.js';
 import {record} from './process-log.js';
 import {selectReviewSamples} from './review-samples.js';
@@ -52,13 +52,13 @@ function comparisonNotes(c){
 }
 
 // Each edit creates a goal version. Plans and signed-off results stay with their original goal.
-export function businessAction(state,body,now=Date.now()){
+export function businessAction(state,body,now=Date.now(),operator='人工'){
   const w=state.works.find(x=>x.id===body.workId);
   requireOk(w,'找不到这件作品。');
   const previous=current(state,w.id);
   requireOk((previous?.token||'')===(body.token||''),'经营记录已更新，请刷新后核对。');
   const at=time(now), action=body.action;
-  const log=(title,notes,actor='人工')=>record(state,w,actor,title,notes);
+  const log=(title,notes,actor=operator)=>record(state,w,actor,title,notes);
   let session=previous && structuredClone(previous);
   if(action==='goal'){
     const goal=validateGoal(body.goal);
@@ -78,7 +78,7 @@ export function businessAction(state,body,now=Date.now()){
         const next={...validatePlan(body.plan),id:uid(),createdAt:at,reportId:saved.id,pairs:[]};
         if(body.sourceDraftId){
           const draft=state.results.find(r=>r.id===body.sourceDraftId&&r.workId===w.id&&r.module==='script'&&!r.stale&&!r.failed&&!r.checked?.errors?.length);
-          const proposal=proofExperiment(draft);
+          const proposal=next.variable==='opening'?openingExperiment(draft):proofExperiment(draft);
           requireOk(proposal&&['variable','a','b'].every(k=>proposal[k]===next[k]),'引用的脚本或证明镜头已更新，请重新打开实验设计。');
           next.sourceDraftId=draft.id;
           next.sourceVersion=draft.version;
@@ -110,7 +110,7 @@ export function businessAction(state,body,now=Date.now()){
         state.results.unshift(...versions);
         w.revision=versions[1].revision;
         w.updated_at=at;
-        for(const r of versions)record(state,w,'人工','登记实验执行稿 · '+r.group.toUpperCase()+' · v'+r.revision,
+        for(const r of versions)record(state,w,operator,'登记实验执行稿 · '+r.group.toUpperCase()+' · v'+r.revision,
           [r.report,evidence,'经营实验用稿，未运行生成或通过制作检查。'],{result_id:r.id,output_id:r.id});
       }else if(action==='bind'){
         const {aId,bId,confirmed}=body;

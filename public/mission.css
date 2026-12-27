@@ -1,0 +1,41 @@
+.ms-tile:not([hidden]),.ms .ms-line,.ms .ms-progress,.ms-tile>a:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ms-tile{border:1px solid var(--line);border-radius:12px;margin:0 0 18px;background:var(--soft);padding:14px 18px;color:var(--accent)}
+.ms-tile a{color:inherit;font-size:14px;text-decoration:none}
+.ms-tile a:hover,.ms a:hover{text-decoration:underline;text-underline-offset:.2em}
+.ms-tile>a:first-child{flex:1;justify-content:flex-start}
+.ms-tile>a:first-child span{font-size:13px;color:var(--muted)}
+.ms{max-width:1280px;margin:auto;display:grid;gap:18px}
+.ms h1,.ms h2,.ms h3{line-height:1.4;color:var(--ink);font-weight:650}
+.ms h2{font-size:18px}
+.ms h3{font-size:14px}
+.ms small,.ms time,.ms label{display:block;color:var(--muted);line-height:1.65;font-size:13px}
+.ms [data-ms-error]{color:var(--ink);border-left:3px solid #bd8538;padding:5px 12px}
+.ms [data-ms-error]:empty{display:none}
+.ms .surface{display:grid;gap:12px;padding:clamp(16px,2vw,26px);min-width:0;align-content:start;background:var(--card);border:1px solid var(--line);border-radius:var(--round)}
+.ms-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr));gap:18px;min-width:0}
+.ms-grid:empty{display:none}
+.ms .ms-progress{justify-content:flex-start;color:var(--accent);gap:22px;font-variant-numeric:tabular-nums;padding:9px 0}
+.ms-progress b{background:var(--soft);padding:4px 12px;border-radius:7px;font-weight:600}
+.ms .ms-job{display:flex;flex-direction:column;align-items:stretch}
+.ms .ms-job h2{font-size:19px}
+.ms .ms-next{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.ms-experiment{display:grid;gap:7px;background:var(--soft);border-radius:10px;padding:14px 16px;color:var(--ink)}
+.ms-experiment strong{color:var(--accent);margin-right:3px}
+.ms .ms-details{display:block;padding-block:15px}
+.ms-details summary{cursor:pointer;font-size:15px;font-weight:600}
+.ms summary + *{margin-top:14px}
+.ms .ms-row,.ms-timeline li{display:grid;grid-template-columns:minmax(175px,26%) minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:14px 0}
+.ms .ms-row{margin-top:12px}
+.ms .ms-row b{color:var(--accent);display:block;margin:5px 0 1px}
+.ms .ms-row p+small,.ms .ms-row small+p{margin-top:5px}
+.ms .ms-timeline,.ms .ms-products{list-style:none;padding:0;margin:12px 0 0}
+.ms-timeline li{grid-template-columns:122px minmax(0,1fr);padding:10px 0}
+.ms-products li{padding:8px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.ms form,.ms [data-ms-editor]:not([hidden]){display:grid;gap:12px;min-width:0}
+.ms select,.ms textarea,.ms input[type=file]{font:inherit;max-width:100%;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:9px 12px}
+.ms textarea{resize:vertical;width:100%;line-height:1.65}
+.ms select{font-size:13px}
+.ms .actions{max-width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.ms .ms-last{border-top:1px solid var(--line);padding-top:12px}
+.ms :is(button,select,a,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:720px){.ms,.ms-grid{gap:12px}.ms .ms-row,.ms .ms-timeline li{grid-template-columns:1fr;gap:6px}.ms .ms-progress,.ms-tile>a:first-child{gap:6px}.ms .ms-line h1{font-size:21px}}

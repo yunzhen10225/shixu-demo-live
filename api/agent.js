@@ -24,7 +24,7 @@ export function cloudApi(request=fetch){
    res.setHeader('X-Content-Type-Options','nosniff');
    const fail=(code,error)=>res.status(code).json({error});
    const {op,id}=req.query;
-   if(!['session','products','pair','logout','business'].includes(op))return fail(404,'找不到这个操作。');
+   if(!['session','products','pair','logout','business','missions'].includes(op))return fail(404,'找不到这个操作。');
    if(req.headers['x-shixu']!=='1'||(req.headers.origin&&req.headers.origin!==origin)||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return fail(403,'请从拾序工作台进入。');
    if(!['GET','POST'].includes(req.method)||(req.method==='GET'&&['pair','logout'].includes(op))||
@@ -33,9 +33,9 @@ export function cloudApi(request=fetch){
    const token=sessionValue(req.headers.cookie);
    const valid=/^[a-f0-9]{64}$/.test(token||'');
    if(op==='business'&&!id)return fail(400,'请指定云端作品。');
-   if(!valid&&['products','business'].includes(op))return fail(401,'请先通过飞书登录。');
-   const body=req.method==='POST'?JSON.stringify(['products','business'].includes(op)?req.body||{}:{}):undefined;
-   if(body?.length>6000)return fail(413,'请缩短任务说明。');
+   if(!valid&&['products','business','missions'].includes(op))return fail(401,'请先通过飞书登录。');
+   const body=req.method==='POST'?JSON.stringify(['products','business','missions'].includes(op)?req.body||{}:{}):undefined;
+   if(op==='missions'?Buffer.byteLength(body||'')>65536:body?.length>6000)return fail(413,'请缩短任务说明。');
    try{
      const response=await request(service+'/'+op+(id?'?id='+encodeURIComponent(id):''),{
        method:req.method,body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(op==='business'?34000:17000),

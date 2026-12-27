@@ -1,0 +1,302 @@
+import {randomUUID,createHash} from 'node:crypto';
+import {missionGoal,isMission,normalizeCatalog,missionBrief,endTime,goalText} from '../public/mission.js';
+import {choose,candidates} from './mission-planner.mjs';
+import {missionCard,missionHint} from './mission-cards.mjs';
+import {setGoal,makePair,follow} from './mission-review.mjs';
+
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const inFlight=m=>['planning','running'].includes(m.state);
+const check=(value,msg)=>{if(!value)throw Error(msg)};
+const label=e=>/^[\u4e00-\u9fff]/.test(e?.message||'')?e.message:'暂时无法完成，请查看最近一步后再继续。';
+const validKey=v=>typeof v==='string'&&/^[\w-]{6,128}$/.test(v);
+const controls=/^(经营进度|查看经营任务|暂停经营任务|继续经营任务)(?:\s+([a-f0-9]{6}))?$/i;
+const summary=m=>({id:m.id,state:m.state,via:m.via,goal:m.goal,total:m.total,created_at:m.created_at,updated_at:m.updated_at});
+function visible(m){
+  if(!m)return null;
+  const {rows,requestKey,contact,notified,attempt,...display}=m;
+  return display;
+}
+
+export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()=>{},plan=choose}){
+  const active=new Map();
+  const now=()=>new Date(clock()).toISOString();
+  const read=id=>ops.get('mission',id);
+  const catalog=()=>ops.get('mission_catalog','current');
+  const save=m=>{m.version=randomUUID();return ops.save('mission',m)};
+  function log(m,action,detail='',actor='拾序 Agent'){
+    m.history.push({at:now(),action,detail,actor});
+    save(m);
+    ops.audit('agent.mission',{missionId:m.id,action,actor});
+    return m;
+  }
+  const board=id=>{
+    const list=ops.all('mission'),batch=catalog(),m=id?read(id):list[0];
+    if(id&&!m)throw Error('未找到该经营任务，请打开最近的任务。');
+    return {current:visible(m),items:list.slice(0,30).map(summary),catalog:{revision:batch?.revision||'',
+      items:(batch?.rows||[]).map(({key,title})=>({key,title})),updated_at:batch?.updated_at}};
+  };
+  function replace(rows,revision){
+    const batch=catalog();
+    const clean=normalizeCatalog(rows);
+    if(batch?.revision===hash(clean))return board();
+    check((batch?.revision||'')===(revision||''),'候选表已变化，请刷新后再导入。');
+    candidates(clean,products);
+    ops.save('mission_catalog',{id:'current',rows:clean,revision:hash(clean)});
+    ops.audit('agent.catalog',{size:clean.length});
+    return board();
+  }
+  async function notify(m,why){
+    if(!m.contact||!send)return;
+    const key=hash([m.id,why,m.state,m.history.at(-1)?.at]).slice(0,40);
+    if(m.notified===key)return;
+    m.notified=key;
+    ops.save('mission',m);
+    try{
+      const ref=await send(m.contact,missionCard(m),key);
+      const latest=read(m.id);
+      if(!latest||latest.notified!==key)return;
+      latest.delivery={at:now(),ok:!!ref};
+      ops.save('mission',latest);
+    }catch{
+      const latest=read(m.id);
+      if(latest?.notified===key){
+        latest.delivery={at:now(),ok:false};
+        ops.save('mission',latest);
+      }
+    }
+  }
+  function schedule(m){
+    if(active.has(m.id))return active.get(m.id);
+    const task=Promise.resolve().then(()=>run(m.id)).catch(async e=>{
+      const current=read(m.id);
+      if(!inFlight(current))return;
+      current.state='blocked';current.error=label(e);
+      if(e.receipt)current.usage.push(e.receipt);
+      log(current,'任务已停在当前步骤',current.error);
+      await notify(current,'blocked');
+    }).finally(()=>active.delete(m.id));
+    active.set(m.id,task);
+    waitUntil(task);
+    return task;
+  }
+  function start({text,requestId,via,contact,revision}){
+    check(validKey(requestId)&&['feishu','workbench'].includes(via),'请从飞书私聊或云端工作台提交。');
+    const key=hash([via,requestId]),all=ops.all('mission');
+    const prev=all.find(m=>m.requestKey===key);
+    if(prev)return prev;
+    const goal=missionGoal(text,clock()),batch=catalog();
+    check(batch?.rows?.length>=goal.limit,'候选商品不足，请在工作台导入个人候选表。');
+    if(via==='workbench')check(revision===batch.revision,'候选表已变化，请刷新后确认。');
+    const same=all.find(m=>m.state!=='closed'&&m.revision===batch.revision&&hash(m.goal)===hash(goal));
+    if(same)return same;
+    check(!all.some(inFlight),'正在执行另一个选品任务。请等本轮结束后再发新目标。');
+    const options=candidates(batch.rows,products);
+    const m={id:'work-'+randomUUID(),requestKey:key,contact,via,text:text.trim(),goal,revision:batch.revision,
+      state:'planning',rows:batch.rows,total:batch.rows.length,decisions:options,history:[],jobs:[],usage:[],attempt:1};
+    log(m,'收到经营目标',goalText(goal)+' · 候选 '+m.total+' 款 · 最多试 '+goal.limit+' 款',via==='feishu'?'飞书私聊':'工作台');
+    schedule(m);
+    return m;
+  }
+  function change(id,action,version,via){
+    const m=read(id);
+    check(m&&m.version===version,'任务已变化，请刷新进度后操作。');
+    const actor=via==='feishu'?'飞书私聊':'工作台';
+    if(action==='pause'){
+      check(!['closed','paused'].includes(m.state),'任务已停止。');
+      m.prior=m.state;m.state='paused';
+      return log(m,'暂停任务','已发出的请求可能产生用量。保留已返回结果，暂停下一步。',actor);
+    }
+    check(action==='resume'&&['blocked','paused'].includes(m.state),'只能继续暂停或需要处理的任务。');
+    check(!active.has(id),'当前请求正在收尾，请稍后继续。');
+    check(!ops.all('mission').some(x=>x.id!==m.id&&inFlight(x)),'请先等待其他选品任务结束。');
+    delete m.error;
+    if(!m.jobs.length){
+      delete m.pendingPlan;
+      m.decisions=candidates(m.rows,products);
+    }
+    m.attempt++;
+    m.state=m.jobs.length?'running':'planning';
+    log(m,'继续原任务','只处理尚未完成的步骤。',actor);
+    schedule(m);
+    return m;
+  }
+  function savePair(m,j,item){
+    const p=makePair(ops,item,j,m.goal);
+    const draft=item.drafts.at(-1);
+    j.draftId=draft.id;j.version=draft.version;j.researchId=item.research.id;
+    j.planId=p.id;j.actual=p.variable;j.hypothesis=p.hypothesis;j.scripts=p.scripts;
+    j.a=p.a;j.b=p.b;j.motive=draft.motive?.question;j.proof=draft.motive?.proof;
+    j.warning=item.research.warning||'';j.check=draft.check;
+    j.step='已备好 A/B 执行稿';
+    log(m,j.key+' · '+j.step,(j.actual!==j.variable?'原变量缺少可用素材，改用另一种单变量对照。':'')+p.hypothesis);
+  }
+  async function run(id){
+    let m=read(id);
+    if(!inFlight(m))return;
+    if(!m.jobs.length){
+      check(clock()<endTime(m.goal),'本轮时间已过，请开新目标。');
+      check(!m.pendingPlan,'比较请求被中断，请先核对用量。');
+      m.pendingPlan=true;
+      log(m,'核对候选资料','排除 '+m.decisions.filter(c=>c.reason).length+' 款资料冲突或缺证据的商品，比较其余商品的试拍价值。');
+      let picked;
+      try{picked=await plan({goal:m.goal,options:m.decisions,rows:m.rows,ai})}
+      catch(e){m=read(id);delete m.pendingPlan;save(m);throw e}
+      m=read(id);
+      delete m.pendingPlan;
+      m.decisions=picked.decisions;m.weights=picked.weights;m.usage.push(picked.receipt);
+      const picks=m.decisions.filter(c=>c.selected);
+      if(picks.length<m.goal.limit){
+        m.state='blocked';m.error='能安全试拍的商品不足。请先核对风险或更新候选表，不用低质量商品补位。';
+        m.decisions.forEach(c=>{c.selected=false});
+        log(m,'暂缓选品',m.error);
+        await notify(m,'blocked');
+        return;
+      }
+      check(picks.length===m.goal.limit&&new Set(picks.map(p=>p.key)).size===picks.length&&
+        picks.every(p=>!p.reason&&m.rows.some(r=>r.key===p.key)),'候选编号未通过核验，未新建作品。');
+      m.jobs=picks.map(c=>({key:c.key,title:c.title,variable:c.variable,step:'等待调研'}));
+      if(m.state!=='paused')m.state='running';
+      log(m,'确定试拍顺序',m.jobs.map(j=>j.key+' '+j.title).join(' → '));
+      if(m.state==='paused')return;
+    }
+    for(let i=0;i<m.jobs.length;i++){
+      m=read(id);
+      if(!inFlight(m))return;
+      let j=m.jobs[i];
+      if(j.planId)continue;
+      try{
+        check(clock()<endTime(m.goal),'目标窗口已结束。没有调用后续模型。');
+        delete j.error;
+        const row=m.rows.find(c=>c.key===j.key);
+        const args={via:m.via,thread:m.id,missionId:m.id,requestId:m.id+'-'+j.key};
+        let item=j.workId&&products.get(j.workId);
+        if(!item){
+          check(!j.workId,'原作品不可用，未新建重复作品。');
+          const result=products.begin({...args,text:missionBrief(row,m.goal)});
+          j.workId=result.item.id;
+          j.goalId=setGoal(ops,j.workId,m.goal);
+          j.step='调研买家需求，准备分镜';
+          log(m,j.key+' · 调用工作台',j.title+' · 新建作品并关联目标。');
+          item=await result.done;
+        }else if(item.phase==='error'){
+          check(item.missionId===id&&!item.stale,'作品已变更，停止执行。');
+          const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-resume-'+m.attempt});
+          log(m,j.key+' · 从中断处继续',item.research?'复用原调研。':'重新获取调研。');
+          item=await result.done;
+        }
+        m=read(id);j=m.jobs[i];
+        if(!inFlight(m))return;
+        check(item?.missionId===id&&!item.stale,'作品已变更，停止执行。');
+        if(item.phase==='done'&&!item.drafts.at(-1)?.check?.ok&&!j.repaired){
+          j.repaired=true;j.step='按交付问题修正一次';
+          log(m,j.key+' · '+j.step,item.drafts.at(-1)?.check?.errors?.join('；')||'');
+          const result=products.revise({...args,id:item.id,version:item.drafts.length,requestId:args.requestId+'-repair',repair:true});
+          item=await result.done;
+          m=read(id);j=m.jobs[i];
+          if(!inFlight(m))return;
+        }
+        check(item.phase==='done',item.error||'工作台仍在运行。');
+        savePair(m,j,item);
+      }catch(e){
+        m=read(id);if(!inFlight(m))return;
+        j=m.jobs[i];j.error=label(e);j.step='需要核对';
+        log(m,j.key+' · 保留进度',j.error);
+      }
+    }
+    m=read(id);
+    if(!inFlight(m))return;
+    m.state=follow(ops,m,clock());
+    const count=m.jobs.filter(j=>j.planId).length;
+    log(m,count===m.jobs.length?'等待实拍与人工核对':'需要处理未完成的作品',
+      '已准备 '+count+' 款，共 '+count*2+' 份执行稿。未确认商品事实，未发布或投放。');
+    await notify(m,'result');
+  }
+
+  function recover(){
+    for(const m of ops.all('mission')){
+      if(!inFlight(m)||active.has(m.id))continue;
+      const uncertain=m.pendingPlan||m.jobs.some(j=>j.workId&&!j.planId&&ops.get('product_run',j.workId)?.phase==='error');
+      if(uncertain){
+        delete m.pendingPlan;
+        m.state='blocked';m.error='上次请求中断，已保留作品。请核对用量后继续。';
+        log(m,'等待确认是否继续',m.error);
+      }
+    }
+  }
+  async function tick(workId='',reason='时间检查'){
+    for(const m of ops.all('mission')){
+      if(workId&&!m.jobs.some(j=>j.workId===workId))continue;
+      if(active.has(m.id)||['closed','paused'].includes(m.state))continue;
+      if(inFlight(m)){schedule(m);continue}
+      if(!m.jobs.some(j=>j.planId))continue;
+      const before=hash(m.jobs);
+      try{
+        const next=follow(ops,m,clock());
+        for(const j of m.jobs){
+          if(!j.planId)continue;
+          const revision=products.storeFor?.(m.rows.find(r=>r.key===j.key))?.revision;
+          const prior=m.decisions.find(d=>d.key===j.key).shop?.revision;
+          if(revision&&revision!==prior)j.follow.newStore=true;
+        }
+        if(next===m.state&&before===hash(m.jobs))continue;
+        m.state=next;
+        const detail=m.jobs.filter(j=>j.follow).map(j=>j.key+' '+j.follow.next+(j.follow.newStore?' 本店反馈已更新，锁定方案保持原样。':'')).join(' ');
+        log(m,reason,detail);
+      }catch{
+        if(m.state==='blocked')continue;
+        m.state='blocked';m.error='原作品或经营数据已变化。请核对版本，未改写实验。';
+        log(m,reason,m.error);
+      }
+      await notify(m,'update');
+    }
+  }
+  async function message({text,owner,requestId,reply}){
+    const cmd=text.trim().match(controls);
+    if(!isMission(text)&&!cmd)return false;
+    const respond=card=>reply({card,uuid:hash([requestId,'mission']).slice(0,40)});
+    let card;
+    try{
+      if(cmd){
+        const list=ops.all('mission').filter(m=>!cmd[2]||m.id.endsWith(cmd[2].toLowerCase()));
+        check(list.length&&(!cmd[2]||list.length===1),'请在原卡片核对经营任务编号。');
+        let m=list[0];
+        if(/暂停|继续/.test(cmd[1])){
+          check(cmd[2]||list.length===1,'请在「暂停经营任务」或「继续经营任务」后附上卡片里的六位编号。');
+          m=change(m.id,cmd[1].includes('暂停')?'pause':'resume',m.version,'feishu');
+        }
+        card=missionCard(m);
+      }else if(!/^(?:启动|执行)经营目标/.test(text)){
+        const g=missionGoal(text,clock());
+        card=missionHint(goalText(g)+' · 最多试 '+g.limit+' 款。尚未执行。要启动，请在原消息前加「执行」。');
+      }else{
+        const m=start({text,requestId,via:'feishu',contact:owner});
+        card=missionCard(m);
+      }
+    }catch(e){card=missionHint(label(e))}
+    await respond(card);
+    return true;
+  }
+  async function api(request,respond){
+    const id=new URL(request.url).searchParams.get('id')||'';
+    if(id&&!/^work-[\w-]{6,80}$/.test(id))return respond({error:'请核对任务编号。'},400);
+    try{
+      if(request.method==='GET')return respond(board(id));
+      if(request.method!=='POST')return respond({},405);
+      const raw=await request.text();
+      if(new TextEncoder().encode(raw).length>65536)return respond({error:'候选资料过长，请分批缩短。'},413);
+      const body=JSON.parse(raw);
+      check(body?.confirmed===true,'请先确认本次任务。');
+      if(!id&&body.action==='catalog')return respond(replace(body.rows,body.revision));
+      if(!id&&body.action==='start'){
+        const m=start({via:'workbench',text:body.text,requestId:body.requestId,revision:body.revision,contact:ops.get('mission_contact','owner')?.openId});
+        return respond(board(m.id),202);
+      }
+      if(id&&['resume','pause'].includes(body.action)){
+        change(id,body.action,body.version,'workbench');
+        return respond(board(id),202);
+      }
+      return respond({error:'该操作不在经营任务的授权范围内。'},400);
+    }catch(e){return respond({error:label(e)},/已变化/.test(e.message)?409:400)}
+  }
+  return {api,board,tick,recover,message,allowed:id=>read(id)?.state==='running'};
+}

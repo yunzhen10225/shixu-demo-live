@@ -9,6 +9,7 @@ import {browserSessions} from './sessions.mjs';
 import {businessContext} from './business.mjs';
 import {businessRequest} from './business-route.mjs';
 import {runStage} from './stage.mjs';
+import {createMissions} from './mission.mjs';
 
 const respond=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -22,17 +23,24 @@ export class Workspace extends DurableObject {
    const {ops,ledger}=cloudStore(sql);
    this.ops=ops;this.ledger=ledger;
    this.sessions=browserSessions(sql);
-   this.products=createProductFlow(ops,{businessContext:id=>businessContext(ops,id),stage:payload=>runStage(payload,env)});
+   this.products=createProductFlow(ops,{missionAllowed:id=>this.missions.allowed(id),businessContext:id=>businessContext(ops,id),stage:payload=>runStage(payload,env)});
    this.products.recover();
    this.socket=new FeishuSocket(config(env),body=>this.enqueue(body));
    this.busy=new Set();
    this.config=config(env);
+   this.missions=createMissions({ops,products:this.products,ai:env.AI,waitUntil:p=>ctx.waitUntil(p),
+     send:(openId,card,uuid)=>{
+       if(!openId||sha(openId)!==env.FEISHU_OWNER_HASH)throw Error('接收人未核对');
+       return deliverCard({config:this.config,openId,card,uuid});
+     }});
+   this.missions.recover();
  }
  enqueue(body){
    const owner=body?.event?.sender?.sender_id?.open_id||body?.event?.operator?.open_id;
    if(!owner||sha(owner)!==this.env.FEISHU_OWNER_HASH)return false;
    const event=asPersonal(body,this.config,owner);
    if(!event||!body.header.event_id)return false;
+   if(this.ops.get('mission_contact','owner')?.openId!==owner)this.ops.save('mission_contact',{id:'owner',openId:owner});
    const id=sha(body.header.event_id);
    if(this.ops.get('inbox',id))return false;
    const item=this.ops.save('inbox',{id,event,owner,state:'pending'});
@@ -53,9 +61,10 @@ export class Workspace extends DurableObject {
         header:{template:ok?'green':'orange',title:{tag:'plain_text',content:ok?'拾序 · 登录成功':'拾序 · 登录未完成'}},
         body:{elements:[{tag:'div',text:{tag:'plain_text',content:ok?'浏览器已连接你的云端工作台。可以关闭这张卡片，返回原页面查看作品。':'登录码已用过或已过期，请回到工作台重新获取。'}}]}}});
      }else{
-       await createPersonalAgent({owner,ledger:this.ledger,send,products:this.products,
+       await createPersonalAgent({owner,ledger:this.ledger,send,products:this.products,missions:this.missions,
          readBusiness:id=>businessContext(this.ops,id).summary,readWorks:()=>this.ops.all('work')}).handle(event);
      }
+     this.ctx.waitUntil(this.missions.tick('','飞书记录更新'));
      item.state='complete';
    }catch{item.state='error'}
    finally{
@@ -65,6 +74,7 @@ export class Workspace extends DurableObject {
  }
  async wake(){
    for(const entry of this.ops.all('inbox').filter(r=>r.state==='pending'))this.ctx.waitUntil(this.process(entry));
+   this.ctx.waitUntil(this.missions.tick());
    await this.socket.ensure();
  }
  async fetch(request){
@@ -75,7 +85,7 @@ export class Workspace extends DurableObject {
      if(op==='wake'){await this.wake();return respond({ready:this.socket.state==='connected'})}
      if(op==='health'&&method==='GET'){
        if(this.socket.state!=='connected')await this.wake();
-       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v24':'unconfigured'});
+       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v25':'unconfigured'});
      }
      const token=request.headers.get('X-Shixu-Session')||'';
      if(op==='pair'&&method==='POST'){
@@ -85,7 +95,7 @@ export class Workspace extends DurableObject {
        return login?respond(login):respond({error:'登录请求过多，请稍后重试。'},429);
      }
      const signed=this.sessions.allowed(token);
-     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v24'});
+     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v25'});
      if(!signed)return respond({error:'请通过飞书私聊验证身份。'},401);
      if(op==='logout'&&method==='POST'){this.sessions.logout(token);return respond({ok:true})}
      if(op==='stage'&&method==='POST'){
@@ -96,7 +106,12 @@ export class Workspace extends DurableObject {
          return respond(result);
        }catch(e){return respond({error:e.reason||'备用模型未返回完整结果，请稍后再试。',backupUsed:true},502)}
      }
-     if(op==='business')return await businessRequest(request,this.ops,this.env,respond);
+     if(op==='missions')return await this.missions.api(request,respond);
+     if(op==='business'){
+       const reply=await businessRequest(request,this.ops,this.env,respond);
+       if(reply.ok&&method==='POST')this.ctx.waitUntil(this.missions.tick(url.searchParams.get('id'),'经营记录更新'));
+       return reply;
+     }
      if(op!=='products')return respond({error:'找不到页面。'},404);
      const id=url.searchParams.get('id');
      if(id&&!/^work-[\w-]{6,80}$/.test(id))return respond({error:'作品编号无效。'},400);
@@ -114,6 +129,7 @@ export class Workspace extends DurableObject {
        if(id&&input.action==='store'){
          try{
            const saved=this.products.importStore({...args,id,version:input.version,value:input.value});
+           this.ctx.waitUntil(this.missions.tick(id,'本店数据更新'));
            return respond(saved);
          }catch(e){return respond({error:e.message?.match(/^[\u4e00-\u9fff]/)?e.message:'请核对导入列和记录代号。'},400)}
        }
@@ -136,9 +152,9 @@ export class Workspace extends DurableObject {
 export default {
  async fetch(request,env){
    const path=new URL(request.url).pathname;
-   if(!['/health','/session','/pair','/logout','/products','/business','/stage'].includes(path))return new Response('Not found',{status:404});
+   if(!['/health','/session','/pair','/logout','/products','/business','/missions','/stage'].includes(path))return new Response('Not found',{status:404});
    if(path!=='/health'&&request.headers.get('Origin'))return respond({},403);
-   if(Number(request.headers.get('content-length'))>(path==='/stage'?200000:16000))return respond({},413);
+   if(Number(request.headers.get('content-length'))>(path==='/stage'?200000:path==='/missions'?65536:16000))return respond({},413);
    return env.DESK.getByName('personal').fetch(request);
  },
  scheduled(event,env,ctx){

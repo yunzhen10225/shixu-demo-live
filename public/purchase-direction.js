@@ -160,6 +160,16 @@ export function proofExperiment(draft){
     evidence:'第 '+draft.version+' 版 · '+fixed+'先核验'+inset+'，没有对应原件先补拍。',fixed,
     guard:'发布前确定每组最低播放量和最小差异。满 72 小时看商品点击率，同时核对每千次播放的归因订单。缺数据或订单率下降，先不放大。'};
 }
+export function openingExperiment(draft){
+  const data=draft?.structured,shots=data?.shots;
+  const a=shots?.[0]?.voiceover?.trim();
+  const b=data?.hook_ab_variants?.map(v=>v?.hook_line?.trim()).find(v=>v&&v.toLowerCase()!==a?.toLowerCase());
+  if(!a||!b||a.toLowerCase()===b.toLowerCase()||shots.length<2)return;
+  return {variable:'opening',a,b,hypothesis:'保持首镜画面和后续分镜一致，更换首句能否提高商品点击率？',
+    before:shots[0].time_range+'　'+shots[0].visual+'　首句口播与对应字幕',
+    after:shots.slice(1).map(s=>[s.time_range,s.visual,s.voiceover].filter(Boolean).join('　')).join('\n'),
+    evidence:'第 '+draft.version+' 版 · 仅换第一句及对应字幕。其余画面、语速、商品、账号与流量来源保持一致，拍摄前核验实物。'};
+}
 export function experimentLines(draft){
   const p=proofExperiment(draft);
   return p?[p.hypothesis,'A · '+p.a,'B · '+p.b,p.evidence,p.guard]:[];

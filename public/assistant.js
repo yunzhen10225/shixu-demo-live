@@ -1,3 +1,5 @@
+import {isMission} from './mission.js';
+import {missionTile,openMission} from './mission-view.js';
 import {businessReply,businessAsk} from './business-view.js';
 import {previewPlan,previewMotive} from './script-plan.js';
 import {describeSpecs} from './delivery.js';
@@ -21,6 +23,7 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
  const root=document.createElement('section');
  root.className='mc fa';
  root.innerHTML=`<div class="page-title"><h1>拾序 Agent</h1><div class="actions"><button class="btn" data-route="models">${icon('models')} 模型与用量</button></div></div>
+ <div class="ms-tile" id="fa-mission" hidden></div>
  <div class="fa-layout"><section class="surface fa-main"><div class="between"><h2 id="fa-context">工作台对话</h2><button type="button" id="fa-clear" class="small-link">新对话</button></div>
  <div id="fa-conversation" aria-live="polite"></div>
  <form id="fa-form"><div class="tabs"><button type="button" data-assist="lookup">问拾序</button>${Object.entries(tasks).map(([k,t])=>`<button type="button" data-assist="${k}">${t}</button>`).join('')}</div>
@@ -94,6 +97,8 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
    e.preventDefault();
    if(running||agent.busy()||!input.value.trim())return;
    try{
+     if(kind==='lookup'&&isMission(input.value))return openMission(input.value.trim());
+     if(kind==='lookup'&&/^(?:经营进度|查看经营任务)$/.test(input.value.trim()))return location.assign('?view=assistant&mission=manage');
      if(kind==='lookup'&&/^(查看|打开|继续)(上次|最近|最新)?新品(任务)?$/.test(input.value.trim())){
        clear();command={key:'products',text:'查看新品'};draw();return;
      }
@@ -160,6 +165,8 @@ export function createAssistant({esc,icon,api,refresh,getState,toast,snapshotFor
      if(entry.workId){scope=entry.workId;agent.showWork(entry.workId);}else scope='';
    }
    node.append(root);draw();
+   $('mission').hidden=node.id!=='assistant-mount';
+   if(!$('mission').hidden)void missionTile($('mission'));
    if(node.id==='assistant-mount')void mountProducts(root.querySelector('.stack [data-product-queue]'));
    account(currentMonth()).then(data=>{
      if(!node.isConnected)return;
