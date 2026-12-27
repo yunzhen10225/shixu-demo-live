@@ -113,7 +113,7 @@ function openingLine(plan,motive){
   switch(motive.key){
     case 'finish': return finishOpening(title);
     case 'trace': return 'Find the old part number.';
-    case 'space': if(/篮|basket/i.test(title))return 'A bag, a bin, one basket.';break;
+    case 'space': if(/旅行包/.test(motive.trigger)&&/收纳箱/.test(motive.trigger)&&/篮|basket/i.test(title))return 'A bag, a bin, one basket.';break;
     case 'drive': return 'Find your drivetrain before ordering.';
     case 'market': return 'Same name, different markets.';
     case 'missing': {
@@ -154,11 +154,25 @@ function proofLine(plan,motive,kind,port){
 // A short observation and a buying question must work over the very same frame.
 // For a new product let the writer explore when this exact setup was used recently.
 function planOpening(plan,m,first){
-  if(m.freshOpening)return;
   const pair=(a,zh,b,bzh)=>{
     Object.assign(first,{voiceover:a,voiceover_zh:zh,alternative:{hook_line:b,hook_line_zh:bzh}});
   };
-  if(m.key==='geometry'&&/开口中心/.test(m.trigger)){
+  const fullyPlanned=(result,cue)=>{
+    first.visible_result=result;
+    first.pacing_cue=cue;
+  };
+  if(m.key==='space'&&/运输方式/.test(m.trigger)&&/旅行包的占地/.test(m.proof)){
+    if(/包带/.test(m.trigger))pair('This is the whole haul.','这趟就这么多东西。','A trailer for one bag?','一个包也要挂拖车吗？');
+    else pair('Picture a one-bag trip.','设想这趟只带一个包。','Worth taking a trailer?','值得为它带上拖车吗？');
+    fullyPlanned('旅行包、拖车选择卡和静置的空篮同框，未装载','手指停下时切到旅行包边缘');
+  }else if(m.key==='identity'&&/车型与年份/.test(m.proof)&&/遮住/.test(m.trigger)&&/旧件照片/.test(m.trigger)){
+    const cover=/拖钩盖|hitch cover/i.test(plan.title);
+    if(/左侧/.test(m.trigger))pair(cover?'Hitch covers can look alike.':'Different versions can look alike.',
+      cover?'拖钩盖可能看起来很像。':'不同款式看起来可能很像。','Would you order by shape?','只看外形你就会下单吗？');
+    else pair('Shape is only one clue.','外形只是一条线索。','Which version is yours?','你的车是哪一款？');
+    fullyPlanned('旧件照片和候选样件同框，车型信息尚未揭开','沿轮廓看到样件后再揭开车型栏');
+  }else if(m.freshOpening)return;
+  else if(m.key==='geometry'&&/开口中心/.test(m.trigger)){
     pair('Start at the first opening.','先找第一个开口。','Which opening might you miss?','哪个开口容易被漏看？');
   }else if(m.key==='exclude'&&/选择表/.test(m.trigger)&&plan.subtitle.some(x=>/^not for (?:2[- ]door )?coupes?$/i.test(x))){
     pair('Flag the coupe exception.','先标出轿跑款的例外条件。','Which body style is yours?','你的车是哪种车身形式？');
@@ -168,8 +182,6 @@ function planOpening(plan,m,first){
     pair('Locate the arm before ordering.','先看摆臂的位置。','Upper arm or lower arm?','要换上臂还是下臂？');
   }else if(m.key==='missing'&&/备件清单/.test(m.trigger)&&/not included|sold separately/i.test(m.proof)){
     pair('One line is still blank.','备件清单上有一行还空着。','What might you need separately?','什么可能需要另备？');
-  }else if(m.key==='space'&&/运输方式/.test(m.trigger)){
-    pair('Picture a one-bag trip.','设想这趟只带一个包。','Worth taking a trailer?','值得为它带上拖车吗？');
   }else if(m.key==='finish'&&/亮面/.test(m.trigger)){
     pair('Pick a shiny section.','先挑一处亮面。','Which trim would you keep?','你想保留哪处饰面？');
   }else if(m.key==='finish'&&/原件照片/.test(m.proof)&&/还原/.test(m.question)){
@@ -208,14 +220,21 @@ function sourceActions(plan,motive,beats){
   }else if(key==='finish'&&/反光/.test(proof)){
     fix(2,[['Would you keep this finish?','你会选这种表面效果吗？'],['Step back to judge the finish.','退后看一看表面效果。']],'同一光线下展示未安装样件');
   }else if(key==='identity'&&/车型与年份/.test(proof)&&/照片/.test(motive.decision)){
-    fix(1,[['Find the model and year in both records.','在两份记录里分别找出车型和年份。'],['Which model years does the listing cover?','商品页列出了哪几个年份的车型？']],'原车记录和商品页并列，未确认适配');
-    fix(2,[['Still unsure? Send the seller a photo.','拿不准就把照片交给卖家核对。'],['Ask the seller to check your photo.','请卖家核对你的照片。']],'仅展示待确认的照片和问题，不展示回复或适配结论');
+    fix(1,[['Find your model and year in the listing.','在商品页上找出你的车型和年份。'],['Look for your exact model and year on the listing.','在商品页上找与你的车对应的具体车型和年份。']],'展示商品页上的车型和年份，未确认适配');
+    fix(2,[['Still unsure? Send the seller a photo.','拿不准就把照片交给卖家核对。'],['Unsure? Show the seller a photo of your old part.','还拿不准？用旧件照片向卖家询问。']],'仅展示待确认的照片和问题，不展示回复或适配结论');
     beats[2].visual='把脱敏后的旧件照片移到询问框旁，写下待核对的款式。停在草稿，不发送。';
   }else if(key==='space'&&/旅行包的占地/.test(proof)){
-    fix(1,[['How much room would that bag need?','这个包需要多大空间？'],['Start with the length and width of the bag.','先看包的长和宽。']],'只能看到占地轮廓，长宽与载重仍待核实');
+    if(/包带/.test(motive.trigger)){
+      const follow='俯拍空篮和旅行包的占地，让旅行包留在空篮旁，手指依次比划包底长边和短边，标出要量的两处。全程不装载，不推断承重';
+      beats[1].visual=beats[1].visual.replace(proof,follow);
+      motive.proof=follow;
+    }
+    fix(1,[['How much room would that bag need?','这个包需要多大空间？'],['Start with the length and width of that bag.','先看这个包的长和宽。']],'只能看到占地轮廓，长宽与载重仍待核实');
     // Close the decision with a measurable action, not another version of the opening question.
-    fix(2,[['Check the listed dimensions against your bag.','把商品页尺寸和旅行包的长宽对照。'],['Look up the dimensions before packing that bag.','装包前先到商品页核对尺寸。']],'只展示待核对的长宽，不给出装载、适配或承重结论');
-    beats[2].visual='把旅行包的长宽记录放到商品页旁，逐项找对应尺寸，缺项标注为待询问。样品静置，仍需另核车辆条件。';
+    fix(2,[['Check the listed dimensions against your bag.','把商品页尺寸和旅行包的长宽对照。'],/receiver|方口/i.test([plan.title,...plan.subtitle].join(' '))?['See the listing for basket dimensions and hitch requirements.','到商品页核对载物篮尺寸和拖车接口要求。']:['Look up the dimensions before packing that bag.','装包前先到商品页核对尺寸。']],'只展示待核对的长宽，不给出装载、适配或承重结论');
+    beats[2].visual=/包带/.test(motive.trigger)?
+      '镜头转到空篮旁的商品页，把包底的长宽记录逐项移到尺寸栏旁。缺项留空待问，接口条件另核，不下装载结论。':
+      '把旅行包的长宽记录放到商品页旁，逐项找对应尺寸，缺项标注为待询问。样品静置，仍需另核车辆条件。';
   }else if(key==='missing'&&/备件清单/.test(motive.trigger)&&/待确认清单/.test(motive.decision)){
     fix(2,[['Mark that one item for a separate check.','把这一件标出来，单独核对是否需要。'],['Decide whether you need that item separately.','确认这一件是否需要另备。']],'待确认清单只增加原页明确点名的那一件');
   }else if(key==='drive'&&/改动记录/.test(motive.decision)){
@@ -250,7 +269,7 @@ export function outline(plan,angle,language,motive){
     surface:['拉近到一条边缘，让观众猜全貌','保持样件未安装，平移展示局部轮廓与邻近表面','拉远，将两者放在同一光线下，请买家判断外观搭配'],
     action:['从空间或连接位置提出疑问','手指沿静置样件轮廓移动，停在使用空间旁','保留全景，展示买家需要预留和核对的位置']
   };
-  const lead=motive?.lead||openingLine(plan,motive);
+  const lead=motive?.lead||(motive?.basisIndex==null&&!motive?.freshOpening?openingLine(plan,motive):undefined);
   const [opening,proof,ending]=motive?[motive.trigger,motive.proof,motive.decision]:shots[kind]||['从可见细节提问',plan.focus,'请观众对照与自己有关的那个细节'];
   const literal=proofLine(plan,motive,kind,port);
   const beats=[
@@ -329,6 +348,14 @@ export function placeCaption(work,script){
         [lead.voiceover,lead.voiceover_zh,lead.alternative.hook_line,lead.alternative.hook_line_zh].every(x=>typeof x==='string'&&x.trim())){
       const {voiceover,voiceover_zh}=lead;
       Object.assign(opening,{voiceover,voiceover_zh,visual:lead.visual});
+      if(lead.visible_result&&lead.pacing_cue){
+        const m=work.script_plan.motive;
+        Object.assign(opening,{visible_result:lead.visible_result,pacing_cue:lead.pacing_cue,shot_size:'近景',camera_move:'固定机位'});
+        if(m){
+          Object.assign(script,{hook_reason:m.question,cta_reason:m.decision,sab:{situation:m.question,product_action:m.proof,user_benefit:m.decision}});
+          Object.assign(alternate,{mechanism:m.b,reason:m.question,target_shift:m.decision});
+        }
+      }
       Object.assign(script,{hook_line:voiceover,hook_line_zh:voiceover_zh});
       Object.assign(alternate,{hook_line:lead.alternative.hook_line,hook_line_zh:lead.alternative.hook_line_zh});
     }

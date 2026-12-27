@@ -11,7 +11,7 @@ import {planAngle} from '../public/creative-angle.js';
 import {saveRecord,lastRecord} from '../public/product-record.js';
 import {costSummary} from '../public/production-cost.js';
 import {parseProductRequest} from '../public/product-brief.js';
-import {restoreFromPlan,diagnose} from './mission-correction.mjs';
+import {restoreFromPlan,diagnose,stagingIssue,rebuildSetup} from './mission-correction.mjs';
 
 const iso=()=>new Date().toISOString();
 const asText=x=>typeof x==='string'?x.trim():'';
@@ -22,7 +22,7 @@ const labels={needs:'调研',script:'脚本'};
 const researchPrompt='优先检索目标市场的产品原页、买家评论和反例。将来源性质、具体场景、替代品与适用边界写在调研理由中。';
 export const storeRequest='按本店数据重写';
 export const rotateRequest='换购买动机。以另一个买家决策重新设计处境、证明动作和结尾。各稿内部仍按原要求做对照。';
-export function stagePayload(item,kind,change='',angle,locked=false,recent=[],repair=false){
+export function stagePayload(item,kind,change='',angle,locked=false,recent=[],repair=false,previousSetup){
   const {id,title,brief,market,platform,creative_requirements}=item;
   const prior=item.research;
   const material=researchMaterial(brief);
@@ -45,7 +45,7 @@ export function stagePayload(item,kind,change='',angle,locked=false,recent=[],re
       const live=basis&&plan.signals.quotes.find(q=>q.source===basis.source&&q.quote===basis.quote&&q.scope===basis.scope);
       if((basis||basisIndex!=null)&&!live)throw Object.assign(Error('stale evidence'),{reason:'原购买问题的证据已变化，请重新核对资料'});
       m={...original,basis:live};
-    }else if(!locked)varyDirection(m,plan,recent,id);
+    }else if(!locked)varyDirection(m,plan,recent,id,previousSetup);
     if(m?.basis){
       m.basisIndex=plan.signals.quotes.indexOf(m.basis);
       delete m.basis;
@@ -247,15 +247,46 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
     const {work}=stagePayload({...item,store,snapshots:context?.snapshots},'script',change,source.angle,false,[],true);
     const fixed=restoreFromPlan(item,source,work);
     if(!fixed)return;
+    return addRevision(item,source,last,context,fixed,source.motive);
+  }
+  function edition(missionId,job,siblings,apply=false){
+    const id=job.workId,item=read(id),source=item?.drafts.at(-1);
+    if(!item||!job.planId||!missionId||item.missionId!==missionId||!current(item)||active.has(id)||
+      item.phase!=='done'||source?.id!==job.draftId||source.version!==job.version||
+      source.correction?.method==='edition'||item.research?.id!==job.researchId||source.basis?.[0]!==job.researchId||
+      source.plan||item.notes?.length||item.records?.length||source.status!=='draft')return;
+    const cause=stagingIssue(source,siblings,job.actual);
+    if(!cause)return;
+    const ctx=businessContext(id),store=storeView(item);
+    if(ctx?.planId!==job.planId||ctx.lockedPlan?.sourceDraftId!==source.id||ctx.snapshots.length||
+       source.storeRevision!==store?.revision||JSON.stringify(source.factBasis||[])!==JSON.stringify((item.factNotes||[]).map(n=>n.id)))return;
+    const {work}=stagePayload({...item,store},'script','',source.angle,false,[],false,source);
+    const motive=copy(work.script_plan.motive);
+    const basis=signalReview({...item,store},[]).quotes[motive?.basisIndex],saved=source.motive.basis;
+    if(!basis||!['source','scope','quote','channel'].every(k=>basis[k]===saved[k]))return;
+    motive.basis=basis;
+    const revised=rebuildSetup(item,source,work,cause);
+    if(!revised||stagingIssue({...source,structured:revised.structured,motive},siblings,job.actual))return;
+    if(!apply)return {key:job.key,cause,visual:revised.structured.shots[0].visual,proof:motive.proof,
+      a:revised.structured.hook_line,b:job.actual==='opening'?revised.structured.hook_ab_variants[0].hook_line:''};
+    revised.correction.originalPlan=job.planId;
+    revised.variable=job.actual;
+    return addRevision(item,source,source,ctx,revised,motive);
+  }
+  function addRevision(item,source,last,context,fixed,motive){
+    const {id}=item,version=item.drafts.length;
     const {structured,report,check:after,correction}=fixed;
-    const reason=correction.cause+'。按原底稿恢复'+correction.fields.join('、')+'，复核通过，未新增模型调用。';
+    const edited=correction.method==='edition';
+    const reason=correction.cause+(edited?'。按原资料重排':'。按原底稿恢复')+correction.fields.join('、')+'，复核通过，未新增模型调用。';
     const draft={...copy(source),id:'result-'+randomUUID(),created_at:iso(),version:version+1,
-      source:'shoot_plan',change:reason,structured,report,summary:reason,correction,
+      source:'shoot_plan',change:reason,structured,report,summary:reason,correction,motive,
+      angle:source.angle&&{...source.angle,action:motive.proof},
+      requirements:edited?{...source.requirements,trial_variable:fixed.variable}:source.requirements,
       checked:{seconds:after.seconds,errors:after.errors,warnings:after.warnings},
-      comparison:compareCreativeDrafts(last,{structured,motive:source.motive})};
+      comparison:compareCreativeDrafts(last,{structured,motive})};
     for(const field of ['receipt','check','model','overlap','changes','revisionNumber'])delete draft[field];
     item.drafts.push(draft);
-    log(item,'拾序 Agent','按原底稿修复 · 第 '+draft.version+' 版',reason,
+    log(item,'拾序 Agent',(edited?'按原资料另存分镜':'按原底稿修复')+' · 第 '+draft.version+' 版',reason,
       {resultId:draft.id,basis:[source.id,item.research.id],fromVersion:source.version});
     const next=advice(item,context);
     ops.save('work',{...ops.work(id),status:'ready',next:next.label+'。'+next.detail});
@@ -335,6 +366,9 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
         const input=stagePayload({...item,store,snapshots:context?.snapshots},kind,change,angle,locked,recent,repair);
         if(script&&context?.opening)input.work.locked_opening=context.opening;
         if(context?.brief)input.work.brief+='\n'+context.brief;
+        if(script&&missionId&&item.trial?.variable==='proof'){
+          input.work.brief+='\n对照实验将共用主首句和正文，备选首句只作草稿备选。证明画面先拍不含叠图的完整底片，后期仅在 B 组加图。';
+        }
         if(script&&missionId&&item.trial&&['repeat','change'].includes(item.trial.action)){
           input.work.brief+='\n同款上轮经人工核对，'+(item.trial.action==='repeat'?'这次复测同类变量。':'这次改用另一类变量。')+
             (item.trial.variable==='proof'?'先准备一条共用开场，第二镜留下可叠加核对资料的空间。备选开场只作草稿，不用于本次实验。':
@@ -407,5 +441,5 @@ export function createProductFlow(ops,{stage,businessContext,missionAllowed}){
   function storeFor({shop,sku,productId}){
     return storeView({market:'美国',platform:'TikTok',storeScope:{shop,sku,productId}});
   }
-  return {begin,revise,restore,note,record,importStore,get,list,recover,storeFor};
+  return {begin,revise,restore,edition,note,record,importStore,get,list,recover,storeFor};
 }

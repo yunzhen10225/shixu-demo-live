@@ -18,11 +18,11 @@ export function missionCard(m){
   else if(m.tieNote&&!m.ambiguous)lines.push(block(m.tieNote));
   for(const j of m.jobs){
     const pick=m.decisions.find(c=>c.key===j.key);
-    const {why,counter}=selectionNotes(pick);
+    const {why,counter}=selectionNotes(pick,j);
     const note=missionStep(j);
     lines.push(block([pick.key+'  '+j.title,pick.indicator&&pick.provenance+' · '+pick.indicator,
       lessonText(pick.lesson),'要测什么 · '+why,'还要核实 · '+counter,
-      j.hypothesis||'',correctionSummary(j),note,j.follow?.newStore?'本店反馈有更新，已锁定的实验保持原样。':'',j.follow?.revised?'有新稿，实验仍对应第 '+j.version+' 版。':''].filter(Boolean).join('\n')));
+      j.hypothesis||'',j.actual==='opening'?'A · '+j.a+'\nB · '+j.b:j.actual==='proof'?'B · '+j.b:'',correctionSummary(j),note,j.follow?.newStore?'本店反馈有更新，已锁定的实验保持原样。':'',j.follow?.revised?'有新稿，实验仍对应第 '+j.version+' 版。':''].filter(Boolean).join('\n')));
     if(pick.lesson?.workId)lines.push(link('核对 '+pick.key+' 上轮实验','business&cloud='+pick.lesson.workId));
     if(j.workId)lines.push(link('查看 '+pick.key+' 的调研、分镜与依据','assistant&product='+j.workId));
     if(j.planId)lines.push(link('查看 '+pick.key+' 的 A/B 执行稿与数据','business&cloud='+j.workId));

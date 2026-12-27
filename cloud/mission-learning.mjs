@@ -16,12 +16,19 @@ export function readOutcome(state,job,goal,now){
   const saved=plan?.closed, pair=plan?.pairs?.[0];
   const skip=reason=>({action:'skip',reason});
   if(!saved)return skip('尚无人工结论');
-  if(!plan.confirmed||!pair||!['pause','change','repeat'].includes(saved.decision)||
+  if(!['pause','change','repeat'].includes(saved.decision)||
     !plan.scripts||plan.sourceDraftId!==job.draftId||plan.variable!==job.actual||
     !['proof','opening'].includes(plan.variable)||session.goal.traffic!=='organic'||
     plan.metric!==goal.metric||session.goal.metric!==goal.metric||
     !['start','end','target'].every(k=>session.goal[k]===goal[k])||
     plan.minSample<goal.minSample||plan.minLift<goal.minLift)return skip('实验条件或版本未核实');
+  // A stop instruction is effective without footage. Never invent figures
+  // to make that instruction look like a measured outcome.
+  const stopped=saved.decision==='pause'&&instant(plan.scripts.at)<=instant(saved.at)&&instant(saved.at)<=now&&
+    ['a','b'].every(k=>plan.scripts[k]&&plan.scripts[k]===job.scripts?.[k]);
+  const missing=reason=>stopped?{action:'hold',decision:'pause',variable:plan.variable,at:saved.at,
+    workId:job.workId,planId:plan.id,reason:'上轮已人工暂停，没有可用的对照结果，本轮不自动重启'}:skip(reason);
+  if(!plan.confirmed||!pair)return missing('尚未绑定两组实际成片');
   const ids=[plan.aId,plan.bId];
   const snaps=ids.map(id=>state.snapshots.find(s=>s.id===id));
   const ok=snaps.every((s,i)=>{
@@ -37,13 +44,13 @@ export function readOutcome(state,job,goal,now){
       [s.product_clicks,s.views].every(count)&&s.product_clicks<=s.views&&
       (s.orders==null||count(s.orders)&&s.orders<=s.product_clicks);
   });
-  if(!ok)return skip('发布记录与锁定版本或采集窗口不符');
+  if(!ok)return missing('发布记录与锁定版本或采集窗口不符');
   const report=sessionDiagnosis(state,session,now);
   const result=measure(state,session,plan,report,now);
-  if(!['flat','directional'].includes(result.status))return skip(result.headline);
+  if(!['flat','directional'].includes(result.status))return missing(result.headline);
   if(![saved.result,pair.outcome].every(v=>v&&['a','b','baseA','baseB','status','winner','guard'].every(k=>v[k]===result[k])))
-    return skip('数据与人工结论不再一致');
-  if(snaps.some(s=>!count(s.orders)))return skip('缺少视频归因订单');
+    return missing('数据与人工结论不再一致');
+  if(snaps.some(s=>!count(s.orders)))return missing('缺少视频归因订单');
   const {a,b,baseA,baseB,delta,winner}=result;
   const summary={at:saved.at,decision:saved.decision,variable:plan.variable,planId:plan.id,workId:job.workId,
     a,b,baseA,baseB,delta,winner,orders:snaps.map(s=>s.orders),views:snaps.map(s=>s.views)};
@@ -78,7 +85,7 @@ export function learnFromHistory(ops,missions,rows,goal,now){
         const {state}=cloudBusiness(ops,job.workId);
         const info=readOutcome(state,job,prior.goal,now);
         if(info.action==='skip')continue;
-        const videos=[lock.aId,lock.bId].map(id=>state.snapshots.find(s=>s.id===id).video_id);
+        const videos=info.action==='hold'?[]:[lock.aId,lock.bId].map(id=>state.snapshots.find(s=>s.id===id).video_id);
         for(const video of videos)seen.set(video,(seen.get(video)||0)+1);
         samples.push({info,row,videos});
       }catch{ /* An archived work with an invalid revision is not evidence. */ }

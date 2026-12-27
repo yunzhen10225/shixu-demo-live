@@ -19,7 +19,7 @@ function visible(m){
   return display;
 }
 
-export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()=>{},plan=choose}){
+export function createMissions({ops,products,ai,send,transaction,clock=Date.now,waitUntil=()=>{},plan=choose}){
   const active=new Map();
   const now=()=>new Date(clock()).toISOString();
   const read=id=>ops.get('mission',id);
@@ -32,10 +32,57 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
     ops.audit('agent.mission',{missionId:m.id,action,actor});
     return m;
   }
+  function editions(m){
+    if(!transaction||m?.state!=='waiting'||!m.jobs.length||clock()>=endTime(m.goal)||
+       m.jobs.some(j=>!j.planId||j.follow?.kind!=='shoot'||j.follow?.revised||j.follow?.newStore))return [];
+    const drafts=m.jobs.map(j=>ops.get('product_run',j.workId)?.drafts?.at(-1));
+    if(drafts.some((d,i)=>!d||d.id!==m.jobs[i].draftId||d.correction?.method==='edition'))return [];
+    const revisions=[];
+    for(const [i,j] of m.jobs.entries()){
+      const doc=ops.get('business_workspace',j.workId),s=doc?.business?.[0],p=s?.plans?.[0];
+      if(doc?.snapshots?.length||s?.id!==j.goalId||p?.id!==j.planId||p.confirmed||p.aId||p.bId||p.closed||p.pairs.length||
+        p.sourceDraftId!==j.draftId||p.scripts?.a!==j.scripts.a||p.scripts?.b!==j.scripts.b)return [];
+      const siblings=drafts.filter((_,n)=>n!==i);
+      const preview=products.edition(m.id,j,siblings);
+      if(preview)revisions.push({job:j,siblings,preview});
+    }
+    return revisions;
+  }
+  function reframe(id,version,accepted){
+    check(transaction,'当前服务暂不支持另存试拍稿。');
+    const updated=transaction(()=>{
+      const m=read(id);
+      check(m&&m.version===version&&!active.has(id),'任务已变化，请刷新后核对。');
+      const items=editions(m);
+      check(items.length&&accepted===hash(items.map(r=>r.preview)),'可修订内容已变化，请刷新后核对。');
+      if(m.delivery){
+        (m.previousDeliveries??=[]).push(m.delivery);
+        delete m.delivery;
+      }
+      log(m,'另存试拍稿',items.map(r=>r.preview.key).join('、')+' 继续使用原调研和选品结果。原对照留档，不再调用模型。','工作台');
+      for(const {job,siblings,preview} of items){
+        const item=products.edition(m.id,job,siblings,true);
+        check(item,'分镜依据已变化，请重新核对。');
+        const draft=item.drafts.at(-1);
+        (job.corrections??=[]).push({...draft.correction,version:draft.version,ok:true});
+        savePair(m,job,item,job.planId);
+        log(m,job.key+' · 第 '+draft.version+' 版',preview.cause+'。已按原资料修正。');
+      }
+      m.state=follow(ops,m,clock());
+      check(m.state==='waiting','实验状态已变化，未另存分镜。');
+      return log(m,'已更新试拍稿','原稿和对照保留在版本记录中。未确认、发布或投放。');
+    });
+    waitUntil(notify(updated,'edition'));
+  }
   const board=id=>{
     const list=ops.all('mission'),batch=catalog(),m=id?read(id):list[0];
     if(id&&!m)throw Error('未找到该经营任务，请打开最近的任务。');
-    return {current:visible(m),items:list.slice(0,30).map(summary),catalog:{revision:batch?.revision||'',
+    const current=visible(m);
+    if(id&&m.state==='waiting'){
+      const list=editions(m).map(r=>r.preview);
+      if(list.length)current.edition={list,revision:hash(list)};
+    }
+    return {current,items:list.slice(0,30).map(summary),catalog:{revision:batch?.revision||'',
       items:(batch?.rows||[]).map(({key,title})=>({key,title})),updated_at:batch?.updated_at}};
   };
   function replace(rows,revision){
@@ -130,8 +177,8 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
     schedule(m);
     return m;
   }
-  function savePair(m,j,item){
-    const p=makePair(ops,item,j,m.goal);
+  function savePair(m,j,item,previousPlanId){
+    const p=makePair(ops,item,j,m.goal,previousPlanId);
     const draft=item.drafts.at(-1);
     delete j.error;
     j.draftId=draft.id;j.version=draft.version;j.researchId=item.research.id;
@@ -198,7 +245,7 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
         let item=j.workId&&products.get(j.workId);
         if(!item){
           check(!j.workId,'原作品不可用，未新建重复作品。');
-          const result=products.begin({...args,text:missionBrief(row,m.goal),trial:decision.lesson?{action:decision.lesson.action,variable:j.variable}:undefined});
+          const result=products.begin({...args,text:missionBrief(row,m.goal,j.variable),trial:{action:decision.lesson?.action,variable:j.variable}});
           j.workId=result.item.id;
           j.goalId=setGoal(ops,j.workId,m.goal);
           j.step='调研买家需求，准备分镜';
@@ -343,6 +390,10 @@ export function createMissions({ops,products,ai,send,clock=Date.now,waitUntil=()
       if(!id&&body.action==='start'){
         const m=start({via:'workbench',text:body.text,requestId:body.requestId,revision:body.revision,contact:ops.get('mission_contact','owner')?.openId});
         return respond(board(m.id),202);
+      }
+      if(id&&body.action==='edition'){
+        reframe(id,body.version,body.revision);
+        return respond(board(id),200);
       }
       if(id&&['resume','pause'].includes(body.action)){
         change(id,body.action,body.version,'workbench');

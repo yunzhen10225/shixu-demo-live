@@ -137,7 +137,7 @@ function historyView(state,id){
   return `<details class="surface biz-history"><summary>目标版本、诊断与实验记录</summary>
     ${sessions(state,id).map(s=>`<section><h3>v${s.version} · ${esc(describeGoal(s.goal))}</h3>
     <small>${stamp(s.at)}　${s.goal.budget!=null?'预算 '+num(s.goal.budget)+' '+s.goal.currency:''} ${esc(s.goal.note)}</small>
-    ${s.plans.map(p=>`<details><summary>${stamp(p.createdAt)}　${p.closed?decisions[p.closed.decision]:'锁定实验'}</summary>
+    ${s.plans.map(p=>`<details><summary>${stamp(p.createdAt)}　${p.closed?decisions[p.closed.decision]:s.plans.some(v=>v.previousPlanId===p.id)?'原试拍稿 · 已留档':p.previousPlanId?'修订版 · 锁定实验':'锁定实验'}</summary>
       ${planDetails(p)}${scriptPair(state,p,false)}${p.pairs.map(pair=>`<div>${stamp(pair.at)} · ${pair.records.map(r=>esc(r.video_id)).join(' / ')}${compareView(p,pair.outcome)}</div>`).join('')}
       ${p.closed?`<p>${stamp(p.closed.at)} · ${esc(p.closed.note)}</p>`:''}</details>`).join('')}
     ${s.reports.map(r=>`<details><summary>${stamp(r.at)}　${esc(r.report.headline)}</summary>

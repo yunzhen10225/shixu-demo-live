@@ -223,3 +223,46 @@ test('对照脚本报告按实际首尾口播取值，不让模型摘要替换�
  const locked=structuredClone(raw);
  placeCaption({...work,locked_opening:{}},locked);assert.deepEqual(locked,raw);
 });
+
+test('重复购买问题按实际物件改镜头，旅行包不引入收纳箱，车型证明只在 B 叠加',async()=>{
+  const {proofExperiment,openingExperiment}=await import('../public/purchase-direction.js');
+  const lines=[];
+  for (const [title,material,quote] of [
+    ['2 英寸方口载物篮','Hitch cargo basket. Check for a 2" Receiver.','I used the basket instead of a small trailer.'],
+    ['旅行车拖钩盖','Replacement hitch cover.','I ordered by the part number.']
+  ]){
+    const item=fixture('资料：'+material+'\n同类评论：'+quote+'｜https://example.org/motives');
+    item.title=title;item.brief=item.brief.replace('车用置物架',title);
+    const base=stagePayload(item,'script').work.script_plan;
+    const old={workId:'prev',motive:base.motive,structured:{shots:base.beats}};
+    const {work}=stagePayload(item,'script','',undefined,false,[old]);
+    const p=work.script_plan,lead=p.beats[0];
+    assert.notEqual(p.motive.trigger,base.motive.trigger);
+    assert.notEqual(lead.voiceover,base.beats[0].voiceover);
+    assert.ok(lead.alternative&&lead.visible_result);
+    assert.doesNotMatch(JSON.stringify(p.beats),/待办清单|买家已有的旧物|再切到英寸方口|收纳箱|\bbin\b/i);
+    const s={shots:p.beats.map(b=>({time_range:b.time_range,visual:'旧镜头',voiceover:'Old line.'})),hook_ab_variants:[{hook_line:'Old question?'}]};
+    placeCaption(work,s);
+    assert.equal(s.shots[0].visible_result,lead.visible_result);
+    const draft={motive:p.motive,structured:s,version:1};
+    const open=openingExperiment(draft),proof=proofExperiment(draft);
+    if(p.motive.key==='space'){
+      assert.match(open.b,/trailer/i);assert.match(open.before,/旅行包/);assert.match(open.after,/2" Receiver/);
+    }else{
+      assert.equal(p.motive.key,'identity');assert.match(proof.b,/车主记录/);
+      assert.doesNotMatch(proof.a+proof.before+proof.after,/原车记录|车主记录/);
+      assert.match(proof.before,/车型与年份/);
+    }
+    lines.push(lead.visual,open.a,open.b);
+  }
+  assert.equal(new Set(lines).size,6);
+});
+
+test('行李空间线索不能借用拖车取舍或双件行李的现成开场',()=>{
+  const item=fixture('资料：Cargo basket.\n同类评论：No room in my trunk.｜https://example.org/room');
+  item.title='旅行载物篮';
+  const p=stagePayload(item,'script').work.script_plan;
+  assert.equal(p.motive.key,'space');
+  const r=stagePayload(item,'script','',undefined,false,[{workId:'other',motive:p.motive}]).work.script_plan;
+  for(const ctx of [p,r])assert.doesNotMatch(JSON.stringify(ctx.beats),/trailer|收纳箱|\bbin\b|拖车/i);
+});

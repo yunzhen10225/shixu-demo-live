@@ -33,6 +33,7 @@ function nav(data,id){
 function trace(m){
   return `<details class="surface ms-details"><summary>执行记录与用量 · ${m.history.length} 步</summary>
     <p>${esc(m.text)}</p><small>${m.via==='feishu'?'飞书私聊':'公开版工作台'}发起 · 任务 ${esc(m.id.slice(-6))} · 北京时间${m.delivery?' · '+(m.delivery.ok?'已发至飞书':'飞书回执未送达'):''}</small>
+    ${(m.previousDeliveries||[]).map(d=>`<small>上版卡片 · ${time(d.at)} · ${d.ok?'已送达飞书':'未送达'}</small>`).join('')}
     <ol class="ms-timeline">${m.history.map(e=>`<li><time>${time(e.at)}</time><div><b>${esc(e.actor)} · ${esc(e.action)}</b><p>${esc(e.detail)}</p></div></li>`).join('')}</ol>
     ${m.usage.map(r=>`<small>选品 · ${esc(r.provider)} · ${esc(r.model)} · ${r.status==='ok'?'已返回':'未完成'} · ${r.tokens==null?'用量未返回':r.tokens+' tokens'}</small>`).join('')}
     <small>调研、脚本和修正逐次记录在各作品的「过程与归因」。</small></details>`;
@@ -62,7 +63,7 @@ function choices(m){
 }
 function result(j,m){
   const c=m.decisions.find(d=>d.key===j.key),f=j.follow;
-  const {why,counter}=selectionNotes(c);
+  const {why,counter}=selectionNotes(c,j);
   const warning=j.warning?`<small>${esc(researchWarning(j.warning))}</small>`:'';
   return `<section class="surface ms-job"><div class="ms-line"><small>${esc(j.key)} · 试拍 ${c.rank}</small>
     <span class="pf-state">${j.actual==='proof'?'只改证明画面':j.actual==='opening'?'只改首句':esc(j.step)}</span></div>
@@ -91,6 +92,9 @@ function detail(m){
     <div class="ms-progress" role="status"><b>${stateText(m.state)}</b><span>${m.total} 款候选　→　${m.jobs.length} 款入选　→　${done*2} 份执行稿</span></div>
     <p>每款分别测试。每组至少 ${g.minSample} 次${g.metric==='ctr'?'播放':'商品点击'}，差异门槛 ${g.minLift} 个百分点。正式比较需满 72 小时。</p>
     ${decision(m)}
+    ${m.edition?`<details class="ms-experiment" data-reframe><summary>有 ${m.edition.list.length} 款试拍稿需要核对画面</summary>
+    ${m.edition.list.map(p=>`<p><b>${esc(p.key)} · ${esc(p.cause)}</b></p><p>${esc(p.visual)} ${esc(p.proof)}</p><p>${esc(p.a)}${p.b?' / '+esc(p.b):''}</p>`).join('')}
+    <p>若还没拍摄，可沿用原资料另存分镜和对照。原稿留档，不再调用模型。</p>${action('另存修订版并更新飞书','edition',true)}</details>`:''}
     ${m.error?`<p class="pf-fail">${esc(m.error)}</p>`:''}${m.state==='paused'?'<p>已暂停下一步，已发出的请求可能产生用量。</p>':''}
     ${m.state==='blocked'&&!m.ambiguous?'<small>继续只处理未完成的步骤。未通过的分镜会再修正一次，按实际用量计费。</small>':''}
     </section>
@@ -126,10 +130,10 @@ export async function mountMission(node,route){
   const fail=e=>{if(find('error')){find('error').textContent=e.message;find('error').scrollIntoView({block:'nearest'})}};
   function draw(){
     if(!node.isConnected)return;
-    const open=Array.from(node.querySelectorAll('details')).map(d=>d.open);
+    const open=Array.from(node.querySelectorAll('details:not([data-reframe])')).map(d=>d.open);
     document.title=(id?targetName(data.current.goal.metric)+' · '+stateText(data.current.state):'按经营目标选品')+' · 拾序';
     node.innerHTML=nav(data,id)+'<div data-ms-error role="alert"></div>'+(id?detail(data.current):manager(data));
-    node.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);
+    node.querySelectorAll('details:not([data-reframe])').forEach((d,i)=>d.open=!!open[i]);
     if(find('history'))find('history').onchange=e=>{if(e.target.value)location.assign(link(e.target.value))};
     if(id)return;
     const input=node.querySelector('#ms-ask');
@@ -184,6 +188,8 @@ export async function mountMission(node,route){
       }else if(key==='start'&&launch){
         const result=await request('',{action:'start',confirmed:true,...launch});
         location.assign(link(result.current.id));return;
+      }else if(key==='edition'&&data.current.edition){
+        data=await request(id,{action:key,confirmed:true,version:data.current.version,revision:data.current.edition.revision});
       }else if(['pause','resume'].includes(key))data=await request(id,{action:key,confirmed:true,version:data.current.version});
       else return;
       draw();

@@ -41,7 +41,11 @@ function setup(t,options={}){
       variable:i===4?'opening':'proof',why:'可以对照箱子占地',counter:'缺少实测样品'}]));
    return {response:{assessment,preference:'C05'},usage:{total_tokens:100}};
  }};
- const app=()=>createMissions({ops,products,ai,clock:()=>now,waitUntil:p=>pending.push(p),
+ const transaction=fn=>{
+   db.exec('BEGIN');
+   try{const result=fn();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}
+ };
+ const app=()=>createMissions({ops,products,ai,transaction,clock:()=>now,waitUntil:p=>pending.push(p),
    send:async(owner,card,uuid)=>{sent.push({owner,card,uuid});return 'ack'}});
  m=app();
  const api=(body,id='')=>m.api(new Request('https://example.org/missions'+(id?'?id='+id:''),
@@ -450,7 +454,7 @@ test('明确暂停的同款不自动恢复，历史结果可回查',async t=>{
  assert.ok(!result.jobs.some(c=>c.key===j.key));
 });
 for(const [title,settings] of [
- ['两组未绑定',{bound:false,decision:'pause'}],['尚未人工结束',{close:false}],['缺归因订单',{right:null}],
+ ['两组未绑定且未做决定',{bound:false,close:false}],['尚未人工结束',{close:false}],['缺归因订单',{right:null}],
  ['两组订单都为零',{left:0,right:0}],['差异不足',{clicks:41}]
 ]){
  test(title+'不补零、不自动形成正向反馈',async t=>{
@@ -458,3 +462,99 @@ for(const [title,settings] of [
    assert.equal(read().size,0);
  });
 }
+
+test('证明画面实验在原始任务里就指定共用首句，备选首句不进入对照',async t=>{
+  const f=setup(t);await f.import();await f.handle();await f.flush();
+  const job=f.board().current.jobs.find(j=>j.actual==='proof');
+  const input=f.calls.find(c=>c.work.id===job.workId&&c.work.module==='script');
+  assert.match(input.work.brief,/只测证明画面/);
+  assert.doesNotMatch(input.work.brief,/只改首句|只换首句/);
+  assert.equal(input.work.creative_requirements.opening_pair,true);
+  assert.ok(input.work.script_plan.beats.length);
+  const {describeSpecs,specs}=await import('../public/delivery.js');
+  const product=f.products.get(job.workId);
+  assert.match(describeSpecs(specs(product,product.drafts[0])),/只改证明画面/);
+});
+
+async function editionFixture(t){
+  const f=setup(t,{stage(input){
+    if(input.work.module==='needs')return structuredClone(needs);
+    const data=structuredClone(script),s=data.structured;
+    s.hook_line=s.shots[0].voiceover='A bag and a bin.';
+    s.shots[0].visual='从同一张空白便签开始，放一只旅行包到载物篮旁';
+    return data;
+  }});
+  const withProps=table.map(row=>({...row,title:row.title.replace('收纳篮','载物篮')}));
+  await f.api({action:'catalog',rows:withProps});await f.handle();await f.flush();
+  const initial=f.board().current;
+  const inspect=async()=>{
+    const {data,status}=await f.api(null,initial.id);
+    assert.equal(status,200,data.error);return data.current;
+  };
+  const pre=await inspect();
+  assert.equal(pre.edition?.list.length,2,JSON.stringify(pre.jobs.map(j=>[j.step,j.error])));
+  const request={action:'edition',revision:pre.edition.revision,version:pre.version};
+  return {...f,pre,inspect,request,apply:()=>f.api(request,pre.id)};
+}
+
+test('同一目标可按原资料另存未拍稿，原稿和两组锁定记录完全保留，无新模型调用或重复写入',async t=>{
+  const f=await editionFixture(t),initial=f.pre;
+  const old=initial.jobs.map(j=>cloudBusiness(f.ops,j.workId).state);
+  const ids=initial.jobs.map(j=>j.workId);
+  const calls=f.calls.length;
+  assert.equal((await f.api({...f.request,revision:'changed'},initial.id)).status,409);
+  const r=await f.apply();assert.equal(r.status,200,r.data.error);
+  await f.flush();const m=await f.inspect();
+  assert.equal(m.id,initial.id);assert.equal(m.edition,undefined);
+  assert.deepEqual(m.jobs.map(j=>j.workId),ids);
+  assert.deepEqual(m.decisions,initial.decisions);
+  assert.deepEqual(m.previousDeliveries,[initial.delivery]);
+  assert.equal(f.calls.length,calls);assert.equal(f.prompts.length,1);
+  for (const [i,j] of m.jobs.entries()){
+    const o=initial.jobs[i],{state}=cloudBusiness(f.ops,j.workId);
+    assert.equal(j.version,2);assert.equal(j.actual,o.actual);assert.equal(j.goalId,o.goalId);
+    const [p,prior]=state.business[0].plans;
+    assert.deepEqual(prior,old[i].business[0].plans[0]);
+    assert.equal(p.previousPlanId,o.planId);assert.equal(p.id,j.planId);
+    for(const k of ['a','b'])assert.deepEqual(state.results.find(r=>r.id===o.scripts[k]),old[i].results.find(r=>r.id===o.scripts[k]));
+    const item=f.products.get(j.workId),[a,b]=item.drafts;
+    assert.equal(b.correction.source,a.id);assert.ok(!b.receipt&&b.check.ok);assert.equal(a.id,o.draftId);
+    assert.deepEqual(b.motive.basis,a.motive.basis);
+    assert.doesNotMatch(b.report,/\bbin\b/);
+    assert.equal(state.snapshots.length,0);
+  }
+  assert.equal((await f.apply()).status,409);
+  assert.equal(f.sent.length,3);
+  assert.match(JSON.stringify(f.sent.at(-1).card),/第 2 版/);
+});
+test('另存前重查人工记录、版本与真实发布，发生变化不得触碰原实验',async t=>{
+  const f=await editionFixture(t);
+  const j=f.pre.jobs[1],doc=f.ops.get('business_workspace',j.workId);
+  doc.snapshots.push({id:'snap',work_id:j.workId,result_id:j.scripts.a,video_id:'sample'});
+  f.ops.save('business_workspace',doc);
+  assert.equal((await f.apply()).status,409);assert.equal((await f.inspect()).edition,undefined);
+  for(const job of f.pre.jobs)assert.equal(f.products.get(job.workId).drafts.length,1);
+});
+test('修订同一目标的第二件失败时，第一件和过程记录原样保留',async t=>{
+  const f=await editionFixture(t),initial=f.pre,fn=f.products.edition;
+  f.products.edition=(id,j,s,apply)=>{
+    if(apply&&j.key===initial.jobs[1].key)throw Error('资料已变化');
+    return fn(id,j,s,apply);
+  };
+  assert.equal((await f.apply()).status,409);
+  assert.deepEqual((await f.inspect()).history,initial.history);
+  for(const j of initial.jobs){
+    assert.equal(f.products.get(j.workId).drafts.length,1);
+    assert.equal(cloudBusiness(f.ops,j.workId).state.business[0].plans.length,1);
+  }
+});
+test('运营先暂停尚未绑定视频的实验，换目标重选时尊重暂停，未比较的数据不当成业绩',async t=>{
+  const {read,run,j}=await learnFixture(t,{bound:false,decision:'pause'});
+  const hold=read().get(j.key);
+  assert.equal(hold.action,'hold');assert.equal(hold.orders,undefined);assert.equal(hold.winner,undefined);
+  const next=await run();
+  assert.equal(next.decisions.find(c=>c.key===j.key).selected,false);
+  assert.match(next.decisions.find(c=>c.key===j.key).reason,/暂停/);
+  const {lessonText,decisionSummary}=await import('../public/mission.js');
+  assert.doesNotMatch(lessonText(hold),/%|胜出/);assert.match(decisionSummary(next),/暂无/);
+});

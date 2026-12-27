@@ -4,12 +4,13 @@ import {openingWarning,planAngle,angleGuide} from './creative-angle.js';
 import {assessScript,requirementsFor} from './delivery-check.js';
 
 export function specs(item,draft){
-  if(draft?.requirements)return draft.requirements;
-  return {...requirementsFor(item.brief||''),...item.creative_requirements};
+  const r=draft?.requirements||{...requirementsFor(item.brief||''),...item.creative_requirements};
+  const variable=item.lockedPlan?.variable||item.trial?.variable;
+  return variable?{...r,trial_variable:variable}:r;
 }
 export function describeSpecs(r){
   const time=({max:'最长 ',approx:'约 ',exact:'写满 '})[r.duration_mode]||'最长 ';
-  return time+r.max_duration_seconds+' 秒'+(r.opening_pair?' · 只换首句':'');
+  return time+r.max_duration_seconds+' 秒'+(r.trial_variable==='proof'?' · 只改证明画面':r.opening_pair?' · 只换首句':'');
 }
 export function shotLayout(item,r,locked){
   const n=r.max_duration_seconds;

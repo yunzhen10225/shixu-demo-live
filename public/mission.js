@@ -43,23 +43,26 @@ export function trialSummary(m){
 }
 export function lessonText(info){
   if(!info)return '';
+  if(info.action==='hold')return info.reason+'。';
   if(info.action==='skip')return '暂不纳入下轮。'+info.reason+'。';
   const label=info.variable==='opening'?'首句':'证明画面';
   const detail=info.orders&&info.views?' 每千次播放归因订单 A '+(1000*info.orders[0]/info.views[0]).toFixed(2)+' / B '+(1000*info.orders[1]/info.views[1]).toFixed(2)+'。':'';
   return label+'实验 A '+info.a.toFixed(2)+'% / B '+info.b.toFixed(2)+'%。'+detail+info.reason+'。';
 }
 export function decisionSummary(m){
-  const count=m.decisions.filter(c=>c.lesson&&c.lesson.action!=='reference').length;
+  const count=m.decisions.filter(c=>c.lesson&&!['reference','hold'].includes(c.lesson.action)).length;
   return count?'本次参考了 '+count+' 款经人工核对的同指标实验。':'暂无可用于排序的同款实验结果。';
 }
 export function correctionSummary(j){
   if(!j.corrections?.length)return '';
   const last=j.corrections.at(-1);
+  if(last.method==='edition')return '第 '+last.version+' 版 · '+(j.actual==='proof'?'仅 B 组增加对照图':'首句和道具已对齐')+'，原稿已保留。';
   const text=j.corrections.map(c=>c.method==='plan'?'按原底稿修复':'定向重写一次').join('，');
   return j.corrections[0].cause+'，'+text+'。'+(j.planId||last.ok?'第 '+(j.version||last.version)+' 版通过交付检查。':last.ok===false?'尚未通过，保留原稿。':'待核对本次结果。');
 }
-export function selectionNotes(c){
-  const why=c.question&&c.proof?c.question+' '+c.proof.replace(/[。；]+$/,'')+'。':c.why;
+export function selectionNotes(c,j){
+  const proof=j?.proof||c.proof;
+  const why=c.question&&proof?c.question+' '+proof.replace(/[。；]+$/,'')+'。':c.why;
   const facts=c.conditions?.length?'对照商品原页核实「'+c.conditions.join('」「')+'」':'';
   const counter=[facts,...(c.cautions||[])].filter(Boolean).join('。')||c.counter;
   return {why,counter};
@@ -80,9 +83,9 @@ export function readCatalog(text){
   });
 }
 const field=(s,n)=>typeof s==='string'&&s.trim().length<=n&&!/[\u0000-\u001f|｜]/.test(s)?s.trim():'';
-export function missionBrief(row,g){
+export function missionBrief(row,g,variable){
   const signal=signalReview({brief:row.material}).quotes.find(q=>/^https?:\/\//.test(q.source));
-  return ['新品：'+row.title+'，面向美国 TikTok，先调研再写英文脚本，时长必须写满 15 秒。做 A/B 两版，只改首句，首镜 0–3 秒，正文完全相同。场景按实物静态演示规划。不承诺通用适配、性能、价格或销量。只用商品资料，不虚构买家原话或使用结果。',
+  return ['新品：'+row.title+'，面向美国 TikTok，先调研再写英文脚本，时长必须写满 15 秒。'+(variable==='proof'?'只测证明画面。先备两个候选首句，再固定使用主首句做两组，只在 B 组加一张对照图。':'做 A/B 两版，只改首句。')+'首镜 0–3 秒，正文完全相同。场景按实物静态演示规划。不承诺通用适配、性能、价格或销量。只用商品资料，不虚构买家原话或使用结果。',
     '本店商品：'+row.shop+'｜'+row.sku+'｜'+row.productId,row.material,
     signal&&'资料来源：'+signal.source+' 同类反馈，仅作选题线索，不能证明本品效果。',
     g&&'本轮目的：验证自然流量'+targetName(g.metric)+'。先展示买家可直接核对的差异，按实际证据决定是否值得点进商品页。'

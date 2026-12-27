@@ -100,7 +100,7 @@ export function eventSummary(e){
 // vehicle model, product ID, URL or known review is a lookup key.
 const themes=[
  ['identity',/part (?:no|number|#)|wrong (?:item|model)|错款|买错|编号不对|订错/i,/替换|罩|壳|盖|配件|件|cover|型号|版本|part/i,
-  '看着相似就下单，如何排除错款？','遮住商品名，先把旧件照片与候选样件放在桌面两端','移开遮挡，指向原车记录和商品页上的车型与年份，同形不代表适用','先记下完整款式和年份，不确定就把照片交给卖家核实','自己车辆的版本记录','Similar shapes can hide different versions.'],
+  '看着相似就下单，如何排除错款？','遮住商品名，先把旧件照片与候选样件放在桌面两端','移开遮挡，只在商品页上依次圈出车型与年份。样件留在一旁，外形不能证明适用','先记下完整款式和年份，不确定就把照片交给卖家核实','车主记录上已脱敏的车型与年份','Similar shapes can hide different versions.'],
  ['geometry',/holes?.{0,22}(?:line up|align)|misalign|孔位|开口偏|对不齐/i,/holes?|开口|孔位|侧沿|支架|面板|rail|panel/i,
   '边缘看着合适，开口也对应吗？','用纸条在原位置照片上标出开口中心，保留两端作参照','同方向摆好样件与照片，手指从一端逐个指过开口，不宣称对齐','拍下完整边沿和开口分布，再单独实测长度','原位置开口的正面全景','Start with the openings, not length.'],
  ['geometry',/flush fit|warped|trimm?ing|modified|返工|贴合|翘边|变形|修边|裁切/i,/格栅|外壳|侧裙|灯|面板|盖板|panel|cover|trim|skirt|housing/i,
@@ -116,7 +116,7 @@ const themes=[
  ['missing',/still (?:broken|doesn.t|not working)|keeps? (?:popping|coming back)|didn.t fix|还是坏|没解决|仍然|反复出现|故障灯/i,/not included|不含|另购|无电机|without/i,
   '不想换错件，故障现象能决定买哪一件吗？','镜头只对准维修单上空白的配件栏，样件作背景，不拍安装位','展示商品原页中明确不提供的部件，记录与资料分开放，不诊断故障','手指停在纸质维修单，先向维修人员核实所需部件，再按清单选择，不读样件标签或承诺排除故障','商品原页的缺件说明','A warning light is not a diagnosis.'],
  ['space',/trailer|trunk|luggage|no room|camping|拖车|后备箱|露营|行李|后排|空间不够/i,/basket|carrier|cargo|载物|收纳|置物|旅行包|行李/i,
-  '短途只带几件东西，值得换运输方式吗？','地上摆两张去向卡，分别代表原来的运输方式和这次考虑的载物选择，旅行包放在中间','俯拍静置样件和旅行包的占地，记下要量的长宽，不装载、不代替承重测试','对照行李清单和车上条件，决定这趟是否值得改用载物篮','本趟要携带的物品全景','Is a trailer overkill today?'],
+  '短途只带几件东西，值得换运输方式吗？','地上平放一只旅行包，左侧是写着「Trailer」的选择卡，右侧是静置的载物篮。手指在两种运输方式之间停住','俯拍静置样件和旅行包的占地，记下要量的长宽，不装载、不代替承重测试','对照行李清单和车上条件，决定这趟是否值得改用载物篮','本趟要携带的物品全景','Is a trailer overkill today?'],
  ['finish',/close enough|not (?:quite )?exact|restoration|daily driver|driven weekly|日常代步|原厂还原|复原|不像原厂/i,/灯|外壳|面板|格栅|饰|housing|panel|lamp/i,
   '日常替换还是尽量还原原貌？','同一未安装样件先从日常观看距离入镜，再推近边缘','原件照片和样件同向，镜头停在轮廓和表面细节，不能断言一致','在照片上圈出自己不能接受差异的细节，请卖家补证','原件在自然光下的细节照','Daily use or a faithful restoration?'],
  ['contents',/sold separately|missing (?:a |the )?|not included|漏发|缺件|没有配|还要买|另购|少了/i,/./,
@@ -147,7 +147,7 @@ export function customerDirections(plan,signals){
      const wording=key==='space'&&!/trailer|拖车/i.test(row.quote)?'Which bag takes the most space?':lead;
      const travel=key==='space'&&!/trailer|拖车/i.test(row.quote);
      selected.push({key,question:travel?'行李该怎么分配，才能腾出车内空间？':question,
-       trigger:travel?'在行李清单上分出要留在车里的物品和可另放的物品':trigger,proof,
+       trigger:travel?'把一只旅行包放在车内空间照片旁，指向这次想空出来的位置':trigger,proof,
        decision:travel?'比对需要腾出的空间和行李占地，再核对车上条件':decision,inset,lead:wording,
        a:'从这次具体取舍切入，避免以通用检查动作开场',b:alternative(key,wording),basis:row});
      break;

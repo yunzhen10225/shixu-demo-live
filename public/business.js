@@ -74,12 +74,24 @@ export function businessAction(state,body,now=Date.now(),operator='人工'){
     if(action==='diagnose'||action==='plan'){
       const saved={id:uid(),at,report,evidence:observations(state,report.snapshotIds)};
       if(action==='plan'){
-        requireOk(!plan||plan.closed,'已有实验在进行，请先记录本轮决定。');
+        const revised=!!body.previousPlanId;
+        if(revised){
+          requireOk(operator==='拾序 Agent'&&plan?.id===body.previousPlanId&&plan.scripts&&plan.sourceDraftId&&
+            body.sourceDraftId&&!plan.closed&&!plan.confirmed&&!plan.aId&&!plan.bId&&!plan.pairs.length&&
+            !state.snapshots.some(s=>s.work_id===w.id)&&
+            ['variable','metric','minSample','minLift'].every(k=>body.plan[k]===plan[k]),
+            '已有实验记录或对照条件已变化，原计划保留。');
+        }else requireOk(!plan||plan.closed,'已有实验在进行，请先记录本轮决定。');
         const next={...validatePlan(body.plan),id:uid(),createdAt:at,reportId:saved.id,pairs:[]};
         if(body.sourceDraftId){
           const draft=state.results.find(r=>r.id===body.sourceDraftId&&r.workId===w.id&&r.module==='script'&&!r.stale&&!r.failed&&!r.checked?.errors?.length);
           const proposal=next.variable==='opening'?openingExperiment(draft):proofExperiment(draft);
           requireOk(proposal&&['variable','a','b'].every(k=>proposal[k]===next[k]),'引用的脚本或证明镜头已更新，请重新打开实验设计。');
+          if(revised){
+            requireOk(draft.correction?.method==='edition'&&draft.correction.originalPlan===plan.id&&
+              draft.correction.source===plan.sourceDraftId,'请从原实验创建未拍稿的修订版。');
+            next.previousPlanId=plan.id;
+          }
           next.sourceDraftId=draft.id;
           next.sourceVersion=draft.version;
         }

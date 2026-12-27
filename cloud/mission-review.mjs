@@ -12,22 +12,26 @@ export function setGoal(ops,workId,g){
   return act(ops,workId,{action:'goal',goal:{metric:g.metric,target:g.target,start:g.start,end:g.end,traffic:'organic',
     note:'美区 TikTok · 每款独立核对，不合并两款的试拍数据。'}},'').id;
 }
-export function makePair(ops,item,job,g){
+export function makePair(ops,item,job,g,previousPlanId){
   const id=item.id,draft=item.drafts.at(-1);
   check(item.phase==='done'&&!item.stale&&draft?.check?.ok&&!draft.checked?.errors?.length,'探索稿还有需要核对的地方，未建立对照。');
   const {state}=cloudBusiness(ops,id);
   let session=state.business[0];
   check(session?.id===job.goalId,'经营目标已更新，未覆盖新目标。');
   const existing=session.plans[0];
-  if(existing?.id&&job.planId===existing.id&&existing.scripts)return existing;
-  check(!existing,'已有人工实验，未改动原记录。');
+  if(previousPlanId)check(existing?.id===previousPlanId&&job.planId===previousPlanId&&existing.sourceDraftId===job.draftId&&
+    existing.scripts?.a===job.scripts.a&&existing.scripts?.b===job.scripts.b,'实验版本已变化，未改动原记录。');
+  else{
+    if(existing?.id&&job.planId===existing.id&&existing.scripts)return existing;
+    check(!existing,'已有人工实验，未改动原记录。');
+  }
   const proof=proofExperiment(draft),opening=openingExperiment(draft);
-  const proposal=job.variable==='proof'?proof||opening:opening||proof;
+  const proposal=previousPlanId?(job.actual==='proof'?proof:opening):job.variable==='proof'?proof||opening:opening||proof;
   check(proposal,'没有可核验的单变量方案，先检查分镜。');
   check(!job.variableFromReview||proposal.variable===job.variable,'原复盘要求的变量缺少证据，未替换为其他实验。');
   const {metric,minSample,minLift}=g;
   const hypothesis=proposal.hypothesis.replace('商品点击率',targetName(metric));
-  session=act(ops,id,{action:'plan',sourceDraftId:draft.id,plan:{...proposal,hypothesis,metric,minSample,minLift}},session.token);
+  session=act(ops,id,{action:'plan',sourceDraftId:draft.id,previousPlanId,plan:{...proposal,hypothesis,metric,minSample,minLift}},session.token);
   const p=session.plans[0];
   session=act(ops,id,{action:'scripts',planId:p.id,before:proposal.before,after:proposal.after,evidence:proposal.evidence},session.token);
   return session.plans[0];

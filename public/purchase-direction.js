@@ -10,20 +10,35 @@ const secondSet={
  contents:['先摊开买家已有物品的清单，折起不需要的部分','只露出这次想补的名称，用商品原页逐字对照，不推断到货清单','圈出仍缺的一项，向卖家确认能否单独购买','What do you already own?','Ask about just the piece you need.'],
  position:['从需要更换的位置照片开始，在便签上写下位置名称','让商品原页和原位置的照片分列两侧，手指依次点出名称与位置','把照片和需要的部位名称一并保存','Name the spot before shopping.','Save that label with the photo.']
 };
-export function varyDirection(m,plan,recent,id){
+// A repeat starts with a new physical choice in this scene. Never splice an
+// abbreviated product title, a generic prop or a second setup into a 3s shot.
+const nextSetup=[
+  [/旧件照片与候选样件/,'左侧放脱敏的旧件照片，右侧是未安装的样件。手指沿照片轮廓滑到样件旁，暂时遮住商品页的车型栏','把旧件照片放进询问草稿，附上自己的车型和年份，请卖家核对款式'],
+  [/开口中心/,'压住原位置照片的一端，沿纸边滑到最近的开口中心，保留另一端作参照','在原位置全景上留住开口标记，长度另行实测'],
+  [/低机位/,'从样件转角顺着边缘拍，让轮廓在浅色背景上显出来，不做试装','用纸条在原位置照片上标出转折，请卖家补拍同一角度，不展示尚未拿到的图片'],
+  [/出厂配置单/,'先摊开改装记录，在发生改动的那一栏停住，出厂配置单放在旁边','带着改动记录与原车配置单请专业人员核对，不作适配判断'],
+  [/亮面/,'从原车照片中相邻的暗面移到亮面，在买家想改变的分界处停住','只在原车照片标出想留下的亮面，样件保持原状'],
+  [/空格/,'把旧件照片压在一张留有配件空格的纸上，指向没有填名称的一格','拍下空格对应的部位，先向卖家问清紧固件是否随附'],
+  [/原车接口/,'手指沿原车接口照片上的线束移动，到想保留的连接端停住','把原车接口照片附进待询问草稿，写明希望保留的线束'],
+  [/维修单/,'特写维修单，笔尖在空白配件栏上方停住，不写故障结论','保留维修单空栏，等维修人员确认要换的件后再选购'],
+  [/运输方式/,'俯拍一只旅行包和旁边的空载物篮。手把写着「Trailer?」的选择卡搁在包带旁，停在两种运输方式之间','把旅行包的长宽记录放到商品页旁，同时核对载物篮尺寸和车上接口要求'],
+  [/车内空间照片/,'从车内空间照片上指向想腾空的位置，再把照片移到旅行包旁','回到车内空间照片，标出要空出来的位置，出发前另核车上条件'],
+  [/日常观看距离/,'从桌上样件的表面细节退到日常观看距离，样件保持未安装','用原件照片指出不能接受差异的一处，向卖家要同角度的细节图'],
+  [/短清单/,'把手里的短清单折到还没备齐的那一行，样件留在桌上','将清单上仍空着的那一行写入给卖家的问题'],
+  [/需求写在便签/,'手指停在便签上尚未核实的条件，商品原页暂时扣在桌上','翻开商品原页，把便签停在找不到依据的那一行，先咨询再决定']
+];
+export function varyDirection(m,plan,recent,id,previousSetup){
  if(!m)return;
  const history=creativeHistory(recent,id);
  plan.history=history;
- if(recent.some(r=>r.workId!==id&&r.motive?.key===m.key&&r.motive.question===m.question))m.freshOpening=true;
+ const last=previousSetup||recent.find(r=>r.workId!==id&&!r.stale&&!r.failed&&!r.demo&&r.motive?.key===m.key&&r.motive.question===m.question);
+ if(last)m.freshOpening=true;
  if(m.basis){
-   const seen=recent.filter(r=>r.workId!==id&&r.motive?.question===m.question);
-   if(seen.length){
-     const subject=plan.title.replace(/[A-Za-z0-9 ._/-]+/g,'').slice(-14);
-     const prompt=seen.length%2?'用买家手中的待办清单开场，先给未确定项':'从买家已有的旧物照片开场，先给原来的选择';
-     m.trigger=prompt+'，再切到'+(subject||'本件样品')+'局部。'+m.trigger;
-     m.a='提起这件商品独有的部位，以正在做的选择开头，服从原始证据。';
-     m.lead=undefined;
-     m.decision='将待确认项写到照片或清单旁。'+m.decision;
+   if(last){
+     const [,trigger,decision]=nextSetup.find(([pattern])=>pattern.test(m.trigger))||[];
+     if(trigger&&last.motive.trigger!==trigger)Object.assign(m,{trigger,decision});
+     m.a='围绕首镜已有的实物和买家的实际取舍起句，不能增加新道具。';
+     delete m.lead;
    }
    return;
  }

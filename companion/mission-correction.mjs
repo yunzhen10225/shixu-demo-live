@@ -1,4 +1,5 @@
 import {draftCheck} from '../public/delivery.js';
+import {placeCaption} from '../public/script-plan.js';
 import {renderMarkdownReport} from '../lib/engine.mjs';
 
 // Restore only fields for which the original shoot plan has an unambiguous answer.
@@ -67,4 +68,36 @@ export function restoreFromPlan(item,draft,work){
   const cause=diagnose(before);
   return {structured:s,report:renderMarkdownReport(s,'',[]),check,
     correction:{cause,source:draft.id,fields:[...new Set(fixes)],method:'plan'}};
+}
+
+// An existing experiment keeps its exact scripts. Offer a new edition only for
+// a concrete staging conflict and only when all three beats can be reconstructed.
+export function stagingIssue(source,siblings,variable){
+  const shots=source?.structured?.shots;
+  if(!source?.motive?.basis||shots?.length!==3)return '';
+  const lead=shots[0],prefix=String(lead.visual||'').split(/[，。；,;]/)[0].trim();
+  const reasons=[];
+  if(prefix.length>=7&&siblings.some(d=>d?.structured?.shots?.[0]?.visual?.trim().startsWith(prefix)))reasons.push('两款开场用了相同的动作');
+  if(source.motive.key==='space'&&/\bbin\b|收纳箱/i.test([lead.voiceover,source.structured.hook_ab_variants?.[0]?.hook_line].join(' '))&&
+      !/收纳箱|箱子|\bbin\b/i.test(lead.visual))reasons.push('首句提到画面里没有的收纳箱');
+  if(variable==='proof'&&/车辆的版本记录|车主记录/.test(source.motive.inset)&&/原车记录|车主记录/.test(shots[1].visual))
+    reasons.push('共用底片已出现 B 组要增加的车主记录');
+  return reasons.join('，');
+}
+
+export function rebuildSetup(item,source,work,cause){
+  const {motive,beats}=work.script_plan||{},original=source.motive;
+  if(!cause||!motive||!original?.basis||motive.question!==original.question||
+    motive.key!==original.key||!beats?.[0]?.alternative||!beats[0].visible_result||
+    !beats.slice(1).every(b=>b.planned&&b.visible_result&&b.voiceover&&b.voiceover_zh&&b.visual))return;
+  const s=structuredClone(source.structured);
+  if(!Array.isArray(s.hook_ab_variants)||s.hook_ab_variants.length!==1||!s.hook_ab_variants[0]||!s.shots.every((shot,i)=>typeof shot?.time_range==='string'&&shot.time_range.replace(/[-–—]/g,'–')===beats[i].time_range))return;
+  s.constraints??=[];
+  s.hook_ab_variants[0].label='B';
+  placeCaption(work,s);
+  if(!s.sab||!Array.isArray(s.constraints))return;
+  const check=draftCheck(item,{...source,structured:s,motive});
+  if(!check.ok||check.seconds!==15)return;
+  return {structured:s,report:renderMarkdownReport(s,'',[]),check,
+    correction:{cause,method:'edition',source:source.id,fields:['开场动作','口播与字幕','证明画面']}};
 }

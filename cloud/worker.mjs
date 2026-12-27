@@ -28,7 +28,7 @@ export class Workspace extends DurableObject {
    this.socket=new FeishuSocket(config(env),body=>this.enqueue(body));
    this.busy=new Set();
    this.config=config(env);
-   this.missions=createMissions({ops,products:this.products,ai:env.AI,waitUntil:p=>ctx.waitUntil(p),
+   this.missions=createMissions({ops,products:this.products,ai:env.AI,transaction:cb=>ctx.storage.transactionSync(cb),waitUntil:p=>ctx.waitUntil(p),
      send:(openId,card,uuid)=>{
        if(!openId||sha(openId)!==env.FEISHU_OWNER_HASH)throw Error('接收人未核对');
        return deliverCard({config:this.config,openId,card,uuid});
@@ -85,7 +85,7 @@ export class Workspace extends DurableObject {
      if(op==='wake'){await this.wake();return respond({ready:this.socket.state==='connected'})}
      if(op==='health'&&method==='GET'){
        if(this.socket.state!=='connected')await this.wake();
-       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v28':'unconfigured'});
+       return respond({ready:this.socket.state==='connected',socket:this.socket.state,cloud:true,engine:this.env.SANDBASE_API_KEY&&this.env.AI?'search-v29':'unconfigured'});
      }
      const token=request.headers.get('X-Shixu-Session')||'';
      if(op==='pair'&&method==='POST'){
@@ -95,7 +95,7 @@ export class Workspace extends DurableObject {
        return login?respond(login):respond({error:'登录请求过多，请稍后重试。'},429);
      }
      const signed=this.sessions.allowed(token);
-     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v28'});
+     if(op==='session'&&method==='GET')return respond({signed,ready:this.socket.state==='connected'&&!!this.env.SANDBASE_API_KEY&&!!this.env.AI,engine:'search-v29'});
      if(!signed)return respond({error:'请通过飞书私聊验证身份。'},401);
      if(op==='logout'&&method==='POST'){this.sessions.logout(token);return respond({ok:true})}
      if(op==='stage'&&method==='POST'){
