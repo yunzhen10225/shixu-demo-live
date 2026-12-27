@@ -98,21 +98,35 @@ export async function mountProducts(node){
     node.innerHTML=unavailable(e.message);
   }
 }
+export function researchWarning(warning){
+ return String(warning||'').replace('没有可逐字核对的引文，需求仅作假设。','调研模型未提取到可核对的引文，推测仍需验证。');
+}
+export function trialMotive(item){
+ const p=item.lockedPlan;
+ const draft=p?item.drafts.find(d=>d.id===p.sourceDraftId):item.drafts.at(-1);
+ return !item.stale&&draft?.motive?.basis?.quote?draft.motive:null;
+}
 function research(item){
  const r=item.research;
  if(!r)return '<p class="pf-empty">调研完成后，这里会列出买家问题、场景和资料来源。</p>';
  const s=r.structured;
+ const chosen=trialMotive(item);
+ const basis=chosen?.basis;
+ const label=basis?.scope==='同类'?'同类反馈，仅作选题线索':basis?.scope==='店铺'?'本店反馈，不能直接归因':'买家线索，来源待核实';
  const supplied=item.brief.replace(/([^\n])(商品页|买家评论|用户反馈|商品链接|资料来源)[：:]/g,'$1\n$2：').split('\n').filter(x=>x.includes('http')).map(line=>{
   const url=line.match(/https?:\/\/[^\s，。]+/)?.[0];
   return url?`<p>${esc(line.replace(url,'').trim())} ${safeLink(url)}</p>`:'';
  }).join('');
  const sourced=(s.grounded_sources||[]).map(x=>safeLink(x.url,x.title)).filter(Boolean);
- return `<h3>购买动机</h3><p>${esc(s.audience?.core_persona||'人群待核实')}</p>
+ return `${chosen?`<div class="pf-motive" data-research-choice><small>${item.lockedPlan?'本轮实验采用的买家问题':'最新脚本采用的买家问题'} · ${label}</small>
+    <h4>${esc(chosen.question)}</h4><p>“${esc(basis.quote)}”　${safeLink(basis.source,'核对原文')||esc(basis.channel)}</p>
+    <p>${esc(chosen.proof)}</p></div>`:''}
+   <h3>${chosen?'调研模型提出的问题':'购买动机'}</h3><p>${esc(s.audience?.core_persona||'人群待核实')}</p>
    <ol class="pf-pains">${s.pains.map(p=>`<li><b>${esc(p.tag)}</b><small>${esc(p.evidence_level||'待验证')}</small>
       <p>${esc(p.summary_zh||p.quote_original)}</p>${p.quote_original&&p.summary_zh?`<p>“${esc(p.quote_original)}”</p>`:''}${!p.source_is_search?safeLink(p.source_url):''}</li>`).join('')}</ol>
    <h3>使用场景</h3>${s.real_scenes.map(s=>`<p><b>${esc(s.scene_name)}</b>　${esc(s.usage_context||s.visual_details)}</p>`).join('')}
    <h3>证据与限制</h3><p>${esc(s.stage0_verdict?.rationale||'未验证市场阶段。')}</p>
-   ${r.warning?`<p class="pf-fail">${esc(r.warning)}</p>`:''}
+   ${r.warning?`<p class="pf-fail">${esc(researchWarning(r.warning))}</p>`:''}
    ${r.queries?.length?`<details><summary>检索记录 · ${r.queries.length} 条</summary>${r.queries.map(q=>'<p>'+esc(q)+'</p>').join('')}</details>`:''}
    ${supplied?`<h4>随需求提交的资料</h4>${supplied}`:''}
    ${sourced.length?`<details><summary>检索来源 · ${sourced.length} 条待核实</summary><div class="pf-sources">${sourced.join('')}</div></details>`:'<p class="pf-note">本轮没有额外网页出处。</p>'}
@@ -312,7 +326,7 @@ function script(item,index){
    <div class="pf-shots">${s.shots.map(x=>`<article><time>${esc(x.time_range)}</time><div><b>${esc(x.voiceover||'无口播')}</b><p>${esc(x.visual)}</p>${x.sfx?`<small>声音　${esc(x.sfx)}</small>`:''}</div></article>`).join('')}</div>
 
    ${!p&&s.hook_ab_variants?.some(x=>x.hook_line!==check.alternative)?`<details><summary>其他备选开场</summary>${s.hook_ab_variants.filter(x=>x.hook_line!==check.alternative).map(x=>`<p>${esc(x.hook_line)}</p>`).join('')}</details>`:''}
-   <details><summary>查看完整脚本</summary><pre>${esc(draft.report)}</pre></details>`;
+   <details><summary>${p?'探索稿原文 · 试拍请使用锁定的执行稿':'查看完整脚本'}</summary><pre>${esc(draft.report)}</pre></details>`;
 }
 function trace(item){
  return `<h3>执行记录</h3><p class="pf-note">${item.research?`已保存 1 份调研${item.drafts.length?'和 '+item.drafts.length+' 版脚本':''}。${item.drafts.length>1?'各版沿用同一份调研。':''}`:'按发生时间记录提交、执行与回传。'}</p><ol class="pf-log">${item.events.map(e=>`<li><time>${time(e.at)}</time><div><b>${esc(e.label)}</b> · ${esc(e.who)}
@@ -354,8 +368,9 @@ export function mountProduct(root){
    const result=item.drafts.at(-1);
    const viewing=tab||(result?'script':item.research?'needs':'trace');
    const researchItem=item.research?.structured;
-   const pain=researchItem?.pains?.[0]?.tag;
-   const scene=researchItem?.real_scenes?.[0]?.scene_name;
+   const adopted=trialMotive(item);
+   const pain=adopted?.question||researchItem?.pains?.[0]?.tag;
+   const scene=adopted?.trigger||researchItem?.real_scenes?.[0]?.scene_name;
    document.title=item.title+' · 拾序';
    root.removeAttribute('aria-busy');
    root.innerHTML=`<header class="pf-line pf-header"><div>

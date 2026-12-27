@@ -22,6 +22,8 @@
 .ms-experiment{display:grid;gap:7px;background:var(--soft);border-radius:10px;padding:14px 16px;color:var(--ink)}
 .ms-experiment strong{color:var(--accent);margin-right:3px}
 .ms .ms-details{display:block;padding-block:15px}
+.ms-proof summary{font-size:13px;color:var(--accent);cursor:pointer;width:fit-content}
+.ms-proof p{font-size:14px;margin-bottom:8px}
 .ms-details summary{cursor:pointer;font-size:15px;font-weight:600}
 .ms summary + *{margin-top:14px}
 .ms .ms-row,.ms-timeline li{display:grid;grid-template-columns:minmax(175px,26%) minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:14px 0}

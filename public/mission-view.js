@@ -1,4 +1,4 @@
-import {cloudRequest,projectUrl,signIn} from './product-agent.js';
+import {cloudRequest,projectUrl,signIn,researchWarning} from './product-agent.js';
 import {selectionNotes,stateText,goalText,targetName,missionExample,missionGoal,catalogHead,readCatalog,normalizeCatalog,candidate} from './mission.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -50,12 +50,13 @@ function choices(m){
 function result(j,m){
   const c=m.decisions.find(d=>d.key===j.key),f=j.follow;
   const {why,counter}=selectionNotes(c);
+  const warning=j.warning?`<small>${esc(researchWarning(j.warning))}</small>`:'';
   return `<section class="surface ms-job"><div class="ms-line"><small>${esc(j.key)} · 试拍 ${c.rank}</small>
     <span class="pf-state">${j.actual==='proof'?'只改证明画面':j.actual==='opening'?'只改首句':esc(j.step)}</span></div>
     <h2>${esc(j.title)}</h2>
     <p>${esc(why)}</p><small>还要核实 · ${esc(counter)}</small>
     ${j.planId?`<div class="ms-experiment"><b>${esc(j.hypothesis)}</b><p><strong>A</strong> ${esc(j.a)}</p><p><strong>B</strong> ${esc(j.b)}</p></div>`:''}
-    ${j.warning?`<small>${esc(j.warning)}</small>`:''}
+    ${c.quote&&/^https?:\/\//.test(c.source)?`<details class="ms-proof"><summary>同类买家原话${c.shop?'与调研限制':' · 暂无本店数据'}</summary><p>“${esc(c.quote)}”　<a href="${esc(c.source)}" target="_blank" rel="noreferrer noopener">核对原文 ↗</a></p>${warning}</details>`:warning}
     <div class="ms-next"><b>${f?.measure?.value!=null?'实际 '+f.measure.value.toFixed(2)+'%':'下一步'}</b>
       <p>${esc(j.error||f?.next||j.step)}${f?.at?' '+time(f.at)+'（北京时间）':''}</p>
       ${f?.newStore?'<small>本店数据已有更新，锁定实验未改动。</small>':''}

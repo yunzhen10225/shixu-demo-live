@@ -261,3 +261,16 @@ test('自动修正一次失败后，必须显式继续才能再次修正。复�
  assert.equal(f.calls[5].work.prior_draft,undefined);
  assert.equal(f.calls[5].work.script_plan.motive.question,f.calls[1].work.script_plan.motive.question);
 });
+
+test('买家依据按已绑定的稿件显示，不让模型推测或新稿替换锁定实验的原话',async()=>{
+ const {trialMotive,researchWarning}=await import('../public/product-agent.js');
+ const older={id:'first',motive:{question:'原问题',basis:{scope:'同类',quote:'I bought one.'}}};
+ const recent={id:'second',motive:{question:'后续问题',basis:{scope:'店铺',quote:'I returned one.'}}};
+ const item={drafts:[older,recent]};
+ assert.equal(trialMotive(item).question,'后续问题');
+ item.lockedPlan={sourceDraftId:older.id};
+ assert.equal(trialMotive(item).question,'原问题');
+ assert.equal(trialMotive({...item,stale:true}),null);
+ assert.equal(trialMotive({...item,lockedPlan:{sourceDraftId:'unknown'}}),null);
+ assert.match(researchWarning('没有可逐字核对的引文，需求仅作假设。'),/调研模型未提取/);
+});
